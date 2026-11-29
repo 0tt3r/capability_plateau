@@ -43,7 +43,7 @@ commutation alone does not justify parallel surgery there.
 
 The audit writes `results/architecture_audit_v3/` and `figures/architecture_audit_v3/`. It checks tile
 geometry, synthesized small-circuit Clifford elimination, the architecture menu, an expanded unit
-menu, multiple executions, and fixed-design latency/space tradeoffs. STAR comparisons are labeled
-as STAR's separate gate-based model; the PBC audit does not validate STAR routing.
+menu, multiple executions, and fixed-design latency/space tradeoffs. The STAR comparisons
+use the sequential fast block with angle-dependent state preparation.
 Previous v2 outputs are historical provenance, not the active model menu. This code audit does not
 write to the manuscript or Overleaf.

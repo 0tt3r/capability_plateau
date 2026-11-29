@@ -48,7 +48,7 @@ class Choices:
     sc_threshold_uniform: float = 0.01   # [draft]
     sc_threshold_bimodal: float = 0.015  # [draft]
     qubits_per_patch: str = '2d^2'       # [draft] approximately 2 d^2
-    t_per_injection_steps: int = 1       # [choice] surgery steps (d cycles each) to consume one T state
+    t_per_injection_steps: int = 1       # [choice] surgery steps per state on the PBC block (T or STAR)
     synthesis_charge: str = 'squared'    # [choice] each rotation synthesized to diamond-norm tolerance eps counts
                                          #          as eps^2 ('squared', its infidelity) or eps ('linear')
     synthesis_scale: float = 1.0         # [choice] multiplies that charge; scripts/check_synthesis_accumulation.py
@@ -70,7 +70,7 @@ class SurfaceArchitecture:
     The counted fast-column layout supports sequential Pauli-product measurements.
     All Clifford gates, including CNOTs, are absorbed into measurement axes.
     PBC adds one output buffer tile per state in a simultaneous factory batch.
-    Delivery and feed-forward costs are per T measurement, in code cycles.
+    Delivery and feed-forward costs are per resource-state measurement, in code cycles.
     """
     layout: str = 'fast_columns'
     schedule: str = 'pbc'
@@ -110,7 +110,7 @@ class StarChoices:
     d_p = m*k; odd k avoids the extra even-k Clifford in the preparation gadget.
     See docs/star_surface_code_estimation.md for the uncalibrated noise assumptions.
     """
-    # These belong only to STAR's separate gate-based resource model, not PBC.
+    # Historical gate-scheduled layout and timing (surface_architecture=None).
     tiles_per_data_patch: float = 2.0
     cnot_layer: str = 'parallel'        # uncompiled routing assumption; or 'serial'
     groups: tuple = (3, 5, 7, 9)
@@ -134,6 +134,7 @@ class StarChoices:
     preparation_cycles: int = 4
     # [choice] Charge growth on every attempt, including rejected ones (conservative).
     growth_steps: int = 1
+    # Gate-scheduled consumption only. PBC takes its service time from the shared block.
     injection_steps: int = 1
     delivery_steps: int = 1
     clifford_steps: int = 1
@@ -153,15 +154,22 @@ class StarChoices:
     single_qubit_2q_locations: float = 8.0
     single_qubit_1q_locations: float = 3.0
     single_qubit_undetected_scale: float = 1.0
+    # Old configurations without this field retain their original schedule.
+    surface_architecture: SurfaceArchitecture | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, 'groups', tuple(self.groups))
+        if isinstance(self.surface_architecture, dict):
+            object.__setattr__(self, 'surface_architecture', SurfaceArchitecture(**self.surface_architecture))
 
 
 STAR_LEGACY = StarChoices()
 # Adopted optimistic comparison, assumptions 1–5 and 7; STAR-specific factory
 # growth, storage and synchronized scheduling remain provisional (assumption 6).
 STAR_BASELINE = replace(STAR_LEGACY, state_model='counted', preparation_floor_scale=0.,
-                        delivery_steps=0, clifford_steps=0, deadline_model='mean')
+                        delivery_steps=0, clifford_steps=0, deadline_model='mean', surface_architecture=PBC)
 # The m=1 preparation channel has not received the m=2 circuit calibration.
-STAR_SINGLE_QUBIT = replace(STAR_LEGACY, rotation_weight=1, postselection='full')
+STAR_SINGLE_QUBIT = replace(STAR_LEGACY, rotation_weight=1, postselection='full', surface_architecture=PBC)
 
 
 def vary(**changes):

@@ -36,7 +36,7 @@ def compute(angle_points=512, sensitivity=True):
         base_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     except (OSError, subprocess.CalledProcessError):
         base_commit = None
-    out = dict(model='Adopted optimistic counted STAR m=2; historical m=1 sensitivity; no observable PEC',
+    out = dict(model='Sequential PBC with counted STAR m=2; historical m=1 preparation sensitivity; no observable PEC',
                base_commit=base_commit, choices=asdict(BASELINE), surface_architecture=asdict(PBC),
                star_choices=asdict(sc),
                star_single_qubit_choices=asdict(single),
@@ -46,7 +46,7 @@ def compute(angle_points=512, sensitivity=True):
                                   '3': 'implemented: all-orders acceptance, rejected-attempt costs',
                                   '4': 'implemented: retained 2kp/15+kq/3 mechanism',
                                   '5': 'implemented: counted original STAR, ideal Toshio corrections with costs',
-                                  '6': 'partial: gate-based STAR assumes parallel CNOT routing, growth, storage and adaptive timing',
+                                  '6': 'counted fast block, serial measurements and readouts; synchronized adaptive STAR preparation',
                                   '7': 'implemented: mean-runtime week criterion'},
                source='https://doi.org/10.1103/PhysRevX.15.021057', hardware={})
     for key in ('H1', 'H3'):
@@ -118,7 +118,7 @@ def comparison_figure(data):
     fig, axes = plt.subplots(1, 2, figsize=(12, 5.4), sharex=True, sharey=True)
     for ax, (key, v) in zip(axes, data['hardware'].items()):
         for model, label in (('direct', 'Direct'), ('surface', 'Clifford+T, sequential PBC'),
-                             ('star', 'STAR')):
+                             ('star', 'STAR, sequential PBC')):
             y = curves.curve(v[model]).astype(float)
             y[y == 0] = np.nan
             ax.step(curves.N_GRID, y, where='post', color=COLORS[model], lw=2, label=label)

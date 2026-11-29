@@ -1,12 +1,14 @@
 """Independent checks of STAR channel formulas, stochastic timing and design constraints."""
-from dataclasses import replace
+from dataclasses import asdict, replace
+import json
 from math import exp, log
 
 import numpy as np
 import pytest
 
-from capability import star
-from capability.config import BASELINE, HARDWARE, STAR_BASELINE, STAR_LEGACY, STAR_SINGLE_QUBIT, WEEK_SECONDS
+from capability import star, surface
+from capability.config import (BASELINE, HARDWARE, PBC, PBC_UNITS, STAR_BASELINE, STAR_LEGACY,
+                               STAR_SINGLE_QUBIT, WEEK_SECONDS, StarChoices)
 from capability.star_states import (fallback_parameters, fold_angle, ideal_tmr,
                                     repository_angle, rus_rotation_loss, state_profile,
                                     uniform_angles)
@@ -95,6 +97,40 @@ def test_extreme_rejection_uses_finite_conservative_timing_bound():
     assert exact_two <= times[2] <= 4/a
 
 
+@pytest.mark.parametrize('stations', [1, 2])
+def test_pbc_parallel_preparation_and_serial_consumption(stations):
+    hw, d, k, w = HARDWARE['H3'], 9, 3, 2
+    arch = replace(PBC, delivery_cycles=2., feedforward_cycles=3.)
+    sc = replace(STAR_BASELINE, surface_architecture=arch, angle_points=64)
+    ch = replace(BASELINE, t_per_injection_steps=2)
+    row = star.evaluate_design(w, 'shallow', hw, ch, sc, d, k, stations)
+    a = state_profile(uniform_angles(64), k, d, hw, ch, sc).acceptance
+    # For two synchronized stations subtract the geometric overlap of their
+    # preparation waits, summed over all main RUS rounds.
+    prep_rounds = 4*np.mean(1/a)
+    if stations == 2:
+        prep_rounds -= (4/3)*np.mean(1/(a[:, None] + a - a[:, None]*a))
+    service = 2*d + 2 + 3
+    consumption = (2*w + row['correction_resources'])*service + w*d
+    assert row['schedule'] == 'pbc' and row['layout'] == 'fast_columns'
+    assert row['data_tiles'] == surface.data_tiles(w, ch)
+    assert row['buffer_tiles'] == stations and row['tiles'] == row['data_tiles'] + stations
+    assert row['cnot_cycles'] == 0 and row['final_measurements'] == w
+    assert row['final_measurement_cycles'] == w*d
+    assert row['consumption_cycles'] == pytest.approx(consumption)
+    assert row['cycles'] == pytest.approx(consumption + (4+d)*(prep_rounds + row['correction_preparation_attempts']))
+    assert row['loss_patches'] == pytest.approx(row['tiles']*row['cycles']*(-np.log1p(-p_sc(d, hw, ch))))
+
+
+def test_pbc_configuration_and_historical_schedule_are_distinct():
+    assert StarChoices(**json.loads(json.dumps(asdict(STAR_BASELINE)))) == STAR_BASELINE
+    assert StarChoices().surface_architecture is None
+    assert STAR_BASELINE.surface_architecture == PBC
+    for arch in (PBC_UNITS, replace(PBC, supply='throughput_bound'), replace(PBC, delivery_cycles=-1)):
+        with pytest.raises(ValueError, match='PBC'):
+            star.min_qubits(4, 'deep', HARDWARE['H1'], BASELINE, replace(STAR_BASELINE, surface_architecture=arch))
+
+
 def test_uniform_angles_and_rus_average_agree():
     sc = replace(STAR_BASELINE, preparation_floor_scale=0., angle_points=4096)
     # Irrational offset avoids artificial early Clifford termination on a dyadic grid.
@@ -127,7 +163,8 @@ def test_design_loss_and_deadline_constraints(key):
 
 
 @pytest.mark.parametrize('settings', [STAR_BASELINE, STAR_SINGLE_QUBIT,
-                                     replace(STAR_BASELINE, tiles_per_data_patch=3, cnot_layer='serial')])
+                                     replace(STAR_BASELINE, surface_architecture=None,
+                                             tiles_per_data_patch=3, cnot_layer='serial')])
 def test_search_matches_unpruned_design_enumeration(settings):
     sc = replace(settings, groups=(3, 5), max_distance=9, angle_points=64)
     hw, w = HARDWARE['H1'], 6
@@ -211,7 +248,7 @@ def test_single_qubit_preparation_distance_area_and_error_fit(key):
     row = star.evaluate_design(4, 'shallow', hw, BASELINE, sc, d, k, 2)
     assert row['rotation_weight'] == 1
     assert row['preparation_qubits_per_station'] == (2*k - 1)**2
-    assert row['qubits_per_copy'] == (8 + 2)*2*d*d + 2*(2*k - 1)**2
+    assert row['qubits_per_copy'] == (surface.data_tiles(4, BASELINE) + 2)*2*d*d + 2*(2*k - 1)**2
     assert row['passes']
     assert preparation_survival(9, hw, sc) < preparation_survival(9, hw, replace(sc, postselection='strip'))
 

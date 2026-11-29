@@ -1,8 +1,8 @@
 """STAR capability with m=1 or m=2 preparation on a 2D surface-code grid.
 
-The schedule groups rotations over F ancilla patches for preparation. Within a group,
-RUS proceeds in synchronized rounds, with geometric preparation retries. We
-calculate expected duration, including the slowest preparation and RUS paths.
+Sequential PBC absorbs Cliffords into rotation axes and final readouts. Within a
+commuting QUOPS layer, stations prepare known angles in parallel. The fast block
+consumes accepted states one at a time, including retries and auxiliary rotations.
 Jensen's inequality turns expected additive loss into a conservative mean
 no-fault bound *within the effective stochastic model*. The adopted comparison
 uses mean runtime against one week, matching the surface-code baseline, without
@@ -11,16 +11,17 @@ a deadline-tail guarantee. The historical Markov convention remains selectable.
 Injection is a leading-order analytic model, with explicit uncalibrated yield
 and background-error assumptions. See docs/star_surface_code_estimation.md.
 """
+from dataclasses import asdict, dataclass
 from functools import lru_cache
 from math import ceil, exp, log, sqrt
 
 import numpy as np
 
+from . import surface, surface_pbc
 from .config import N_MAX, STAR_BASELINE, WEEK_SECONDS
 from .quops import ENSEMBLES, layer_counts, size
 from .star_states import state_profile, uniform_angles, transversal_correction_resources
 from .star_data import validate_counted
-from .surface import p_sc
 
 
 def _validate(hw, ch, sc):
@@ -42,6 +43,10 @@ def _validate(hw, ch, sc):
         raise ValueError('Invalid execution, cycle-time, or patch-layout settings')
     if sc.cnot_layer not in ('parallel', 'serial'):
         raise ValueError('Unknown CNOT schedule')
+    if sc.surface_architecture is not None:
+        surface_pbc.validate_timing(ch, sc.surface_architecture)
+        if sc.surface_architecture.supply != 'buffered':
+            raise ValueError('STAR requires a buffered sequential PBC block')
     if sc.max_distance < 3 or not sc.groups:
         raise ValueError('A data distance and at least one preparation design are required')
     if sc.rotation_weight not in (1, 2):
@@ -127,10 +132,9 @@ def _correction_supply(hw, sc, k):
     return transversal_correction_resources(uniform_angles(sc.angle_points), k, hw, sc)
 
 
-def _correction_terms(profile, d, k, hw, sc):
+def _correction_terms(profile, d, k, hw, sc, consume):
     """Angle-resolved time, attempts and states per requested correction."""
     trial = sc.preparation_cycles + sc.growth_steps*d
-    consume = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
     if sc.state_model == 'counted':
         attempts, states, _ = _correction_supply(hw, sc, k)
     else:
@@ -148,16 +152,18 @@ def _deadline_seconds(mean_seconds, sc):
 
 
 @lru_cache(maxsize=256)
-def _batch_times(hw, ch, sc, d, k, max_batch):
+def _batch_times(hw, ch, sc, d, k, max_batch, consume):
     profile = _profile(hw, ch, sc, d, k)
     trial = sc.preparation_cycles + sc.growth_steps*d
-    consume = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
     prep = batch_preparation_rounds(profile.acceptance, max_batch, sc.timing_tail_tolerance)
-    rus = batch_rus_rounds(max_batch)
-    correction_runtime, _, _ = _correction_terms(profile, d, k, hw, sc)
+    # Preparation waits for the slowest active station. On the PBC data block
+    # each active lane then takes its own slot, on every signed RUS branch.
+    main_states = 2*np.arange(max_batch + 1)
+    slots = main_states if sc.surface_architecture is not None else batch_rus_rounds(max_batch)
+    correction_runtime, _, _ = _correction_terms(profile, d, k, hw, sc, consume)
     # Serialize the rare physical coherent-cancellation rotations within each batch.
-    corrections = 2*np.arange(max_batch + 1)*np.mean(profile.correction_probability*correction_runtime)
-    return trial*prep + consume*rus + corrections
+    corrections = main_states*np.mean(profile.correction_probability*correction_runtime)
+    return trial*prep + consume*slots + corrections
 
 
 def rotation_losses(profile):
@@ -167,12 +173,34 @@ def rotation_losses(profile):
     return injection, preparation
 
 
-def _one_rotation_cycles(profile, d, sc, hw, k):
+def _one_rotation_cycles(profile, d, sc, hw, k, consume):
     """Exact mean service time of one lane; a lower bound for any nonempty batch."""
     trial = sc.preparation_cycles + sc.growth_steps*d
-    consume = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
-    correction, _, _ = _correction_terms(profile, d, k, hw, sc)
+    correction, _, _ = _correction_terms(profile, d, k, hw, sc, consume)
     return 2*(trial*np.mean(1/profile.acceptance) + consume) + 2*np.mean(profile.correction_probability*correction)
+
+
+@dataclass(frozen=True)
+class _Block:
+    data_tiles: int
+    service: float
+    cnot_cycles: int
+    readout_cycles: int
+    initialization_cycles: int = 0
+
+    @property
+    def fixed_cycles(self):
+        return self.initialization_cycles + self.cnot_cycles + self.readout_cycles
+
+
+def _block(w, n_cnot, d, ch, sc):
+    arch = sc.surface_architecture
+    if arch is not None:
+        service, readout = surface_pbc.measurement_times(w, d, ch, arch)
+        return _Block(surface.data_tiles(w, ch, arch), service, cnot_cycles=0, readout_cycles=readout)
+    cnot = n_cnot*(2*d if sc.cnot_layer == 'parallel' else w*d)
+    service = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
+    return _Block(ceil(sc.tiles_per_data_patch*w), service, cnot, readout_cycles=d, initialization_cycles=d)
 
 
 def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
@@ -185,19 +213,18 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
     profile = _profile(hw, ch, sc, d, k)
     # Power-of-two table sizes share expensive timing integrations across nearby widths.
     max_batch = 1 << (stations - 1).bit_length()
-    times = _batch_times(hw, ch, sc, d, k, max_batch)
+    n_rot, n_cnot = layer_counts(w, ensemble)
+    block = _block(w, n_cnot, d, ch, sc)
+    times = _batch_times(hw, ch, sc, d, k, max_batch, block.service)
     batches, remainder = divmod(w, stations)
     rotation_layer = batches*times[stations] + times[remainder]
-    n_rot, n_cnot = layer_counts(w, ensemble)
     rotations = w*n_rot
-    t_cnot = 2*d if sc.cnot_layer == 'parallel' else w*d
-    cycles = float(n_rot*rotation_layer + n_cnot*t_cnot + 2*d)
-    data_routing = ceil(sc.tiles_per_data_patch*w)
-    live_tiles = data_routing + stations  # one data-distance handoff/storage patch per station
+    cycles = float(n_rot*rotation_layer + block.fixed_cycles)
+    live_tiles = block.data_tiles + stations  # one data-distance buffer per station
     prep_qubits = (2*profile.preparation_distance - 1)**2  # unrotated preparation patch
-    per_copy_qubits = live_tiles*2*d*d + stations*prep_qubits
+    per_copy_qubits, loss_patches = surface_pbc.patch_resources(
+        live_tiles, cycles, d, hw, ch, stations*prep_qubits)
     injection, preparation = rotation_losses(profile)
-    loss_patches = live_tiles*cycles*(-np.log1p(-p_sc(d, hw, ch)))
     loss_injection = rotations*injection
     loss_preparation = rotations*preparation
     expected_loss = float(loss_patches + loss_injection + loss_preparation)
@@ -211,14 +238,14 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
     per_copy = min(ch.executions, int(WEEK_SECONDS/deadline_seconds))
     copies = ceil(ch.executions/max(1, per_copy))
     correction_probability = float(profile.correction_probability.mean())
-    correction_time, attempts, states = _correction_terms(profile, d, k, hw, sc)
+    correction_time, attempts, states = _correction_terms(profile, d, k, hw, sc, block.service)
     b = profile.correction_probability
     correction_states = float(2*rotations*np.mean(b*states))
     original_states = float(2*rotations*np.mean(profile.fallback))
     if sc.state_model == 'legacy':
         original_states += correction_states
     resource_states = 2*rotations + correction_states
-    return dict(
+    row = dict(
         ensemble=ensemble, w=w, s=size(w, ensemble), distance=d, groups=k,
         rotation_weight=sc.rotation_weight, postselection=sc.postselection,
         state_model=sc.state_model, deadline_model=sc.deadline_model,
@@ -228,7 +255,9 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
         qubits=int(copies*per_copy_qubits), qubits_per_copy=int(per_copy_qubits),
         copies=copies, runs_per_copy=per_copy, passes=bool(total_loss <= ch.threshold and per_copy >= 1),
         cycles=cycles, run_seconds=mean_seconds, deadline_seconds=deadline_seconds,
-        data_routing_tiles=data_routing, handoff_tiles=stations, preparation_qubits_per_station=prep_qubits,
+        data_routing_tiles=block.data_tiles, handoff_tiles=stations, preparation_qubits_per_station=prep_qubits,
+        cnot_cycles=block.cnot_cycles, final_measurement_cycles=block.readout_cycles,
+        service_cycles=block.service, schedule='gate_based', layout='data_routing',
         loss_patches=float(loss_patches), loss_injection=float(loss_injection),
         loss_preparation_memory=float(loss_preparation),
         loss_deadline=float(total_loss - expected_loss), loss_total=float(total_loss),
@@ -248,6 +277,12 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
         original_resource_fraction=original_states/resource_states,
         rotation_layer_cycles=float(rotation_layer),
     )
+    if sc.surface_architecture is not None:
+        arch = sc.surface_architecture
+        row.update(schedule=arch.schedule, layout=arch.layout, surface_architecture=asdict(arch),
+                   final_measurements=w, data_tiles=block.data_tiles, buffer_tiles=stations, tiles=live_tiles,
+                   consumption_cycles=float(resource_states*block.service + block.readout_cycles))
+    return row
 
 
 def min_qubits(w, ensemble, hw, ch, sc=STAR_BASELINE):
@@ -261,7 +296,8 @@ def min_qubits(w, ensemble, hw, ch, sc=STAR_BASELINE):
     for k in sc.groups:
         prep_area = (2*sc.rotation_weight*k - 1)**2
         for d in range(3, sc.max_distance + 1, 2):
-            area_min = (ceil(sc.tiles_per_data_patch*w) + 1)*2*d*d + prep_area
+            block = _block(w, n_cnot, d, ch, sc)
+            area_min = (block.data_tiles + 1)*2*d*d + prep_area
             if best is not None and area_min >= best['qubits']:
                 break
             profile = _profile(hw, ch, sc, d, k)
@@ -270,18 +306,18 @@ def min_qubits(w, ensemble, hw, ch, sc=STAR_BASELINE):
             resource_loss = w*n_rot*sum(rotation_losses(profile))
             if resource_loss >= budget:
                 continue
-            lane_cycles = _one_rotation_cycles(profile, d, sc, hw, k)
-            fixed = n_cnot*(2*d if sc.cnot_layer == 'parallel' else w*d) + 2*d
+            lane_cycles = _one_rotation_cycles(profile, d, sc, hw, k, block.service)
+            fixed = block.fixed_cycles
             # Even unlimited stations cannot beat one lane per rotation layer.
             if _deadline_seconds((n_rot*lane_cycles + fixed)*ch.cycle_seconds, sc) > WEEK_SECONDS:
                 continue
             for stations in range(1, w + 1):
-                area = (ceil(sc.tiles_per_data_patch*w) + stations)*2*d*d + stations*prep_area
+                tiles = block.data_tiles + stations
+                area = tiles*2*d*d + stations*prep_area
                 if best is not None and area >= best['qubits']:
                     break
                 cycles_min = n_rot*ceil(w/stations)*lane_cycles + fixed
-                tiles = ceil(sc.tiles_per_data_patch*w) + stations
-                if resource_loss + tiles*cycles_min*(-np.log1p(-p_sc(d, hw, ch))) > budget:
+                if resource_loss + tiles*cycles_min*(-np.log1p(-surface.p_sc(d, hw, ch))) > budget:
                     continue
                 row = evaluate_design(w, ensemble, hw, ch, sc, d, k, stations)
                 if row['passes'] and (best is None or row['qubits'] < best['qubits']):

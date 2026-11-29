@@ -94,23 +94,25 @@ probability on angles switched to original STAR.
 
 ## Space, schedule, and success criterion
 
-Both encoded models charge $2d^2$ physical qubits per tile, use the same effective
-patch-cycle error fit, and use a 1 µs cycle. STAR assumes $2w$ data/routing
-patches and simultaneous access for all CNOTs in a layer, which takes $2d$
-cycles. These are optimistic STAR routing assumptions configured in `StarChoices`.
-Each STAR injection takes $d$ cycles, with free delivery and software frame
-updates. Every live data, routing, and storage patch incurs memory exposure
-during preparation and RUS waits. The Clifford+T comparator absorbs CNOTs
-into measurement axes and charges serial Pauli-product measurements, transformed
-readouts, fast-block tiles, cold factory startup, and output buffers.
-[PBC architecture](surface_architectures.md)
+Both encoded models propagate Cliffords, including CNOTs, into the axes of later
+rotations and readouts. A STAR attempt measures the current Pauli product jointly
+with $Z$ on the angle state, reads the ancilla in $X$, and tracks the Pauli byproduct.
+On the wrong-sign outcome the next attempt uses the doubled angle on the same axis.
+The counted fast block performs one such measurement at a time. Each accepted
+state costs the shared PBC service time $h$ (default $d$ cycles). The final $w$
+transformed readouts take $wd$ cycles. [PBC architecture](surface_architectures.md)
 
-STAR-specific allowances remain provisional: each station reserves an unrotated
-$(2d_p-1)^2$-qubit preparation patch and one distance-$d$ handoff patch. Each
-attempt, including a rejected attempt, costs $4+d$ cycles. Main rotations run
-in synchronized batches, with geometric preparation retries and RUS, and
-auxiliary corrections are serialized. Factory growth, storage, and feasible
-adaptive overlap are the remaining parts of assumption 6.
+Within an input rotation layer, conjugation by a common Clifford preserves
+commutation. Stations start cold and prepare up to $F$ known angles in parallel.
+Each trial takes $4+d$ cycles. In each RUS round the block waits for the last
+active station to succeed, then consumes its batch serially. Auxiliary corrections
+use the freed station and are also consumed serially. Preparation of the next
+round starts after these measurements. For $B$ rotations the mean main measurement
+time is $2Bh$ in addition to the preparation waits and auxiliary service.
+
+The live area is $A_{\rm col}(w)+F$ distance-$d$ tiles, including one output
+buffer per station. The footprint adds $F(2d_p-1)^2$ physical preparation qubits.
+All live tiles accrue patch-cycle loss throughout the run at the shared 1 µs clock.
 
 The adopted additional preparation allowance is zero. The error criterion is
 
@@ -138,17 +140,16 @@ with the surface-code distance range remains open.
 
 | Hardware | Maximum volume | Minimum qubits | $(d,k,F)$ | Stress-test minimum qubits at the same volume |
 |---|---:|---:|---|---:|
-| H1 | 1,156 | 31,171 | (15, 3, 1) | 73,123 |
-| H3 | 3,136 | 30,371 | (11, 3, 9) | 119,675 |
+| H1 | 1,156 | 39,721 | (15, 3, 1) | 93,225 |
+| H3 | 3,136 | 46,089 | (13, 3, 1) | 144,009 |
 
 | Hardware | Direct capability at $10^4$ qubits | STAR at $10^4$ | PBC at $10^4$ | PBC at $10^6$ | Qubit budgets where STAR strictly exceeds both |
 |---|---:|---:|---:|---:|---:|
-| H1 | 64 | 1,000 | 512 | 45,882,712 | 1,395–11,299 |
-| H3 | 216 | 2,744 | 1,728 | 123,505,992 | 1,787–11,187 |
+| H1 | 64 | 1,000 | 512 | 45,882,712 | 3,257–7,315 and 9,317–11,299 |
+| H3 | 216 | 1,728 | 1,728 | 123,505,992 | 2,669–9,735 and 10,285–11,187 |
 
 The table includes both endpoints. In the results JSON, `star_lead_intervals_half_open`
-stores the first winning budget and the first budget past the interval. PBC ties STAR
-at 11,300 qubits on H1 and 11,188 on H3. The `star_crossover` field records the first
+stores the first winning budget and the first budget past each interval. The `star_crossover` field records the first
 budget where STAR exceeds direct execution. The ranges use the step changes in the saved
 design rows. The PBC values at fixed budgets use exact width refinement.
 
@@ -162,7 +163,7 @@ switching can also change supply cost in either direction.
 
 [Main JSON](../results/star_comparison.json) · [Comparison PDF](../figures/star_comparison.pdf)
 
-The integration tests reproduce 114 independently saved adopted/stress designs.
+The integration tests reproduce 114 independently saved designs using their historical gate schedule.
 Other checks cover channel composition, projection amplitudes, preparation/RUS
 statistics, table provenance, finite-noise $q/3$ contributions, small exhaustive
 searches, and multiple-copy deadlines.
@@ -192,8 +193,9 @@ by the two-qubit circuit calculation.
 | [test_star_assumptions.py](../tests/test_star_assumptions.py) | Integration and independent regression checks |
 | [Circuit-input reproduction](../analysis/star_inputs.md) | Source circuits, numerical methods, and packaging |
 
-The counted model is selected by `STAR_BASELINE`; constructing `StarChoices()`
-directly retains the legacy defaults for compatibility. The counted model
+The counted channel and sequential PBC block are selected by `STAR_BASELINE`.
+`replace(STAR_BASELINE, surface_architecture=None)` reproduces the counted gate schedule.
+`StarChoices()` retains the original legacy defaults. The counted model
 rejects unsupported rates, distances, and count-scaling sensitivities explicitly.
 Use `omitted_sector_stress=True` for the supported channel sensitivity.
 

@@ -34,10 +34,10 @@ def test_strict_lead_intervals_exclude_ties_and_include_last_budget():
 
 @pytest.mark.parametrize('label', ['H1', 'H3'])
 @pytest.mark.parametrize('stress', [False, True])
-def test_main_estimator_reproduces_all_saved_optimistic_designs(label, stress):
+def test_gate_schedule_reproduces_all_saved_optimistic_designs(label, stress):
     name = 'omitted_toshio_sector_stress' if stress else 'adopted'
     reference = REFERENCE['hardware'][label][name]
-    settings = replace(STAR_BASELINE, omitted_sector_stress=stress)
+    settings = replace(STAR_BASELINE, surface_architecture=None, omitted_sector_stress=stress)
     actual = star.sweep(HARDWARE[label], BASELINE, settings)
     expected = reference['rows']
     assert len(actual) == len(expected)

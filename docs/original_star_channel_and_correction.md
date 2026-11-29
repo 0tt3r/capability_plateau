@@ -3,7 +3,8 @@
 15 November 2026. This resolves [assumption 5](star_two_qubit_assumptions.md#5-original-star-for-protocol-switching-and-coherent-corrections)
 for the deliberately optimistic STAR comparison. The treatment is implemented
 in the main estimator; see the [methods and results](star_surface_code_estimation.md)
-and [circuit-input reproduction](../analysis/star_inputs.md).
+and [circuit-input reproduction](../analysis/star_inputs.md). The numerical designs in
+this dated comparison use the historical gate schedule. The current grid estimates use sequential PBC.
 
 The adopted treatment has two parts:
 
