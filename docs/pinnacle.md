@@ -25,8 +25,8 @@
 > read by `make_frozen_pinnacle_curves.py`.
 > The sections below document the original serial model, which `capability/frozen_pinnacle.py` still follows.
 > The one-at-a-time sensitivities are now stored in `results/pinnacle.json` (`extended.sensitivity`), so the former
-> `results/pinnacle_sensitivity.json` and `figures/pinnacle_sensitivity.*` were removed. `make_frozen_pinnacle_curves.py` keeps
-> the shared 1 us cycle, whereas the paper's Frozen numbers (appendix) come from `make_pinnacle_curves.py` at 1.2 us.
+> `results/pinnacle_sensitivity.json` and `figures/pinnacle_sensitivity.*` were removed. `make_frozen_pinnacle_curves.py` uses
+> the same 1.2 us GB cycle and N_M = 0 as the Frozen curves of `make_pinnacle_curves.py`.
 > Cycle times follow 100 ns per time step: the Pinnacle unit runs at 12 t_op = 1.2 us, while surface-code factories and
 > layouts behind the adapter run at the 6 t_op = 600 ns surface-code cycle (`Choices.surface_cycle_seconds`), and the
 > surface-code comparison curve (`surface_sc` in `results/pinnacle.json`) is the cached model at 600 ns. QUOPS has no
@@ -48,9 +48,7 @@ retries**, not a guarantee of completion by the deadline.
 - `scripts/make_pinnacle_curves.py`: comparison and sensitivity calculations and plots.
 - `tests/test_pinnacle.py`: independent arithmetic, published parameters, search, and boundary checks.
 - `results/pinnacle.json`: full comparison rows and exact fixed-budget probes.
-- `results/pinnacle_sensitivity.json`: one-at-a-time changes to the Pinnacle assumptions.
 - `figures/quops_direct_surface_pinnacle.{png,pdf}`: the four hardware panels.
-- `figures/pinnacle_sensitivity.{png,pdf}`: sensitivities on supported hardware.
 
 From the repository root, using Python with the existing requirements installed:
 
@@ -132,8 +130,9 @@ negligible residual engine-code errors are neglected in that black-box target.
 
 Use serial Pauli-based computation (Section IV.2.1). Clifford gates, including
 QUOPS CNOTs, update the classical frame. They do not each require an additional
-logical surgery. Each T gate requires one serial Pauli measurement, followed by
-`w` serial final measurements. No free within-unit T-layer parallelism is assumed.
+logical surgery. Each T gate requires one serial Pauli measurement. QUOPS has no
+final readout; the original serial estimate added `w` serial final measurements
+(`final_measurements=True`). No free within-unit T-layer parallelism is assumed.
 
 Equation 11 gives protocol durations of 23 and 26 code cycles for the two
 engines at reaction time `10 t_c`. Both engine code blocks have native logical

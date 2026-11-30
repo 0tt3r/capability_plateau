@@ -1,6 +1,7 @@
 """Tests of the Pinnacle model: published engine parameters, hand-computed designs, and an independent brute force."""
 import json
 import math
+from dataclasses import replace
 from math import ceil, log1p
 from pathlib import Path
 
@@ -8,13 +9,22 @@ import numpy as np
 import pytest
 
 from capability import curves, pinnacle as P, pinnacle_factories as pf
-from capability.config import BASELINE, HARDWARE, WEEK_SECONDS
+from capability.config import BASELINE as SHARED, GB_CYCLE_SECONDS, HARDWARE, SURFACE_CYCLE_SECONDS, WEEK_SECONDS
 from capability.quops import layer_counts, size
 from capability.surface import EPS, NT
 
 ROOT = Path(__file__).resolve().parents[1]
 H2, H4, H1, H3 = (HARDWARE[k] for k in ('H2', 'H4', 'H1', 'H3'))
 REF = P.vary(families=('reference',))
+# The hand calculations below are stated at the published 1 us Pinnacle cycle. The capability scripts use
+# config.GB_CYCLE_SECONDS for the processing unit and config.SURFACE_CYCLE_SECONDS behind the adapter.
+BASELINE = replace(SHARED, cycle_seconds=1e-6)
+
+
+def test_clocks_follow_the_native_operation_time():
+    assert SHARED.cycle_seconds == SURFACE_CYCLE_SECONDS == pytest.approx(600e-9)
+    assert GB_CYCLE_SECONDS == pytest.approx(1.2e-6)
+    assert P.BASELINE.surface_cycle_seconds == SURFACE_CYCLE_SECONDS
 
 
 def proto(name):

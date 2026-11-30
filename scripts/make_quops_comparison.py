@@ -2,9 +2,12 @@
 
     .venv/bin/python scripts/make_quops_comparison.py
 
-Direct is shown throughout. The 2D panels read the sequential-PBC curves from
-baseline.json and star_comparison.json. The all-to-all panels read pinnacle.json
-and pinnacle_star.json. The script writes the figure and a summary of the plotted
+Direct and the sequential-PBC surface code are shown on all four panels. The 2D
+panels read the surface code from baseline.json and STAR from star_comparison.json.
+The all-to-all panels read Pinnacle and the surface code from pinnacle.json (the
+same surface-code model, with fold-transversal cultivation in place of color-code
+cultivation, which all-to-all hardware allows) and Pinnacle + STAR from
+pinnacle_star.json. The script writes the figure and a summary of the plotted
 curves, including hashes of the four source files.
 """
 import json
@@ -107,6 +110,7 @@ def load_references(ch=BASELINE):
             rows['surface'][key] = with_probes(base['surface'], base['probes'])
             rows['star'][key] = with_probes(value['star'], {n: p['star'] for n, p in value['probes'].items()})
         else:
+            rows['surface'][key] = pinnacle[key]['surface_sc']['rows']
             for name, data in (('pinnacle', pinnacle), ('pinnacle_star', pinnacle_star)):
                 if data[key]['supported']:
                     rows[name][key] = data[key][name]

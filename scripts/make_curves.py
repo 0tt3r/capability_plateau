@@ -39,12 +39,13 @@ def best(rows):
     return max(ok, key=lambda r: (r['s'], -r['qubits'])) if ok else None
 
 
-def plot(data, path):
+def plot(data, path, cycle_seconds=BASELINE.cycle_seconds):
     fig, axes = plt.subplots(2, 2, figsize=(9, 6.6), sharex=True, sharey=True)
     grid = curves.N_GRID
+    surface_label = f'Sequential PBC ({cycle_seconds*1e9:g} ns cycle)'
     for ax, key in zip(axes.flat, ('H1', 'H2', 'H3', 'H4')):
         v = data[key]
-        for rows, color, label in ((v['direct'], DIRECT, 'Direct'), (v['surface'], SURFACE, 'Surface code: sequential PBC')):
+        for rows, color, label in ((v['direct'], DIRECT, 'Direct'), (v['surface'], SURFACE, surface_label)):
             y = curves.curve(rows, grid).astype(float)
             y[y == 0] = float('nan')
             ax.step(grid, y, where='post', color=color, lw=2, label=label)

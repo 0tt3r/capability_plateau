@@ -28,7 +28,7 @@ from math import ceil, exp, isfinite, log, log1p, sqrt
 import numpy as np
 
 from . import pinnacle
-from .config import BASELINE, STAR_BASELINE, N_MAX, WEEK_SECONDS
+from .config import BASELINE, GB_CYCLE_SECONDS, STAR_BASELINE, N_MAX, WEEK_SECONDS
 from .pinnacle_factories import p_block_d
 from .quops import ENSEMBLES, layer_counts, size
 from .star import rotation_losses
@@ -40,7 +40,7 @@ from .surface import p_sc
 class AllToAllChoices:
     interface_error: float = 0.  # [choice] additional cross-code fault probability per joint measurement
     surface_distances: tuple = tuple(range(3, 32))
-    gb_cycle_seconds: float = 1.2e-6  # [draft] 12 native operation times
+    gb_cycle_seconds: float = GB_CYCLE_SECONDS  # [choice] config.GB_CYCLE_STEPS native operation times
     surface_cycle_seconds: float = pinnacle.BASELINE.surface_cycle_seconds
     reaction_cycles: int = pinnacle.BASELINE.reaction  # [paper] t_r/t_c
     # [choice] The Pinnacle fits are for one Pauli sector; use the full-FT model's factor for both.

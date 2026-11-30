@@ -98,11 +98,12 @@ def test_extreme_rejection_uses_finite_conservative_timing_bound():
 
 
 @pytest.mark.parametrize('stations', [1, 2])
-def test_pbc_parallel_preparation_and_serial_consumption(stations):
+@pytest.mark.parametrize('readout', [False, True])
+def test_pbc_parallel_preparation_and_serial_consumption(stations, readout):
     hw, d, k, w = HARDWARE['H3'], 9, 3, 2
     arch = replace(PBC, delivery_cycles=2., feedforward_cycles=3.)
     sc = replace(STAR_BASELINE, surface_architecture=arch, angle_points=64)
-    ch = replace(BASELINE, t_per_injection_steps=2)
+    ch = replace(BASELINE, t_per_injection_steps=2, prep_and_readout=readout)
     row = star.evaluate_design(w, 'shallow', hw, ch, sc, d, k, stations)
     a = state_profile(uniform_angles(64), k, d, hw, ch, sc).acceptance
     # For two synchronized stations subtract the geometric overlap of their
@@ -111,12 +112,12 @@ def test_pbc_parallel_preparation_and_serial_consumption(stations):
     if stations == 2:
         prep_rounds -= (4/3)*np.mean(1/(a[:, None] + a - a[:, None]*a))
     service = 2*d + 2 + 3
-    consumption = (2*w + row['correction_resources'])*service + w*d
+    consumption = (2*w + row['correction_resources'])*service + (w*d if readout else 0)
     assert row['schedule'] == 'pbc' and row['layout'] == 'fast_columns'
     assert row['data_tiles'] == surface.data_tiles(w, ch)
     assert row['buffer_tiles'] == stations and row['tiles'] == row['data_tiles'] + stations
-    assert row['cnot_cycles'] == 0 and row['final_measurements'] == w
-    assert row['final_measurement_cycles'] == w*d
+    assert row['cnot_cycles'] == 0 and row['final_measurements'] == (w if readout else 0)
+    assert row['final_measurement_cycles'] == (w*d if readout else 0)
     assert row['consumption_cycles'] == pytest.approx(consumption)
     assert row['cycles'] == pytest.approx(consumption + (4+d)*(prep_rounds + row['correction_preparation_attempts']))
     assert row['loss_patches'] == pytest.approx(row['tiles']*row['cycles']*(-np.log1p(-p_sc(d, hw, ch))))

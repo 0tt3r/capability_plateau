@@ -29,8 +29,9 @@ VARIANTS = [
     ('surface: distillation only', 'Litinski factories, no cultivation', dict(factories=('litinski',))),
     ('surface: P_SC prefactor 0.1', 'instead of 0.03', dict(sc_prefactor=0.1)),
     ('surface: no bimodal threshold gain', 'p_th = 0.01 for bimodal too', dict(sc_threshold_bimodal=0.01)),
-    ('surface: 1 ms cycle', 'instead of 1 us; only the one-week limit sees it', dict(cycle_seconds=1e-3)),
+    ('surface: 1 ms cycle', 'instead of 600 ns; changes the number of cycles in the week', dict(cycle_seconds=1e-3)),
     ('both: 10^4 executions', 'all runs must fit in the week (extra copies)', dict(executions=10_000)),
+    ('both: preparation and readout', 'w preparations and w final readouts are charged', dict(prep_and_readout=True)),
 ]
 KEYS = ('H1', 'H2', 'H3', 'H4')
 PROBES = (1e4, N_MAX)

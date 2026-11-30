@@ -63,10 +63,12 @@ def test_counted_area_is_exact_on_squares_and_counts_partial_columns():
     assert surface.data_tiles(6, BASELINE) == 21
 
 
-def test_pbc_charges_buffers_and_readout_without_cnot_runtime():
+def test_pbc_charges_buffers_without_cnot_runtime_and_readout_only_on_request():
+    charged = surface.min_qubits(6, 'deep', HARDWARE['H1'], replace(BASELINE, prep_and_readout=True))
+    assert charged['final_measurements'] == 6 and charged['final_measurement_cycles'] == 6*charged['distance']
     a = surface.min_qubits(6, 'deep', HARDWARE['H1'], BASELINE)
     assert a['cnot_cycles'] == 0
-    assert a['final_measurement_cycles'] == 6*a['distance']
+    assert a['final_measurements'] == 0 and a['final_measurement_cycles'] == 0      # QUOPS has no final readout
     assert a['tiles'] == a['data_tiles'] + a['buffer_tiles']
     assert a['buffer_tiles'] == a['factories']*a['factory_batch_size']
     assert a['loss_patches'] == pytest.approx(a['tiles']*a['cycles']*
@@ -94,7 +96,8 @@ def test_optimizer_against_unpruned_independent_small_search(monkeypatch, hardwa
             for n, epsilon in zip(nt, eps):
                 for count in range(1, 40):
                     states = w*w//2*int(n)
-                    cycles = simulate_batches(states, count, f.states_per_batch, f.batch_cycles, d+5, w*d)
+                    cycles = simulate_batches(states, count, f.states_per_batch, f.batch_cycles, d+5,
+                                              w*d if ch.prep_and_readout else 0)
                     height = ceil(np.sqrt(w//2))
                     tiles = 2*w+2*(height+ceil((w//2)/height))+1+count*f.states_per_batch
                     loss = (tiles*cycles*-log1p(-surface.p_sc(d, hw, ch))

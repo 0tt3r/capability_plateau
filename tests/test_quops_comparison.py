@@ -37,7 +37,7 @@ def inputs(tmp_path, monkeypatch):
     files = {'baseline.json': baseline, 'star_comparison.json': stars,
              'pinnacle.json': derived['pinnacle'], 'pinnacle_star.json': derived['pinnacle_star']}
     for key in ('H2', 'H4'):
-        derived['pinnacle'][key]['surface_fig7'] = dict(rows=[row(3000, 64)])
+        derived['pinnacle'][key]['surface_sc'] = dict(rows=[row(3000, 64)])
     for filename, value in files.items():
         (results/filename).write_text(json.dumps(value))
     monkeypatch.setattr(runner, 'ROOT', tmp_path)
@@ -48,9 +48,10 @@ def test_consistent_inputs_load(inputs):
     rows, hashes = runner.load_references()
     assert set(hashes) == {'baseline.json', 'star_comparison.json', 'pinnacle.json', 'pinnacle_star.json'}
     assert set(rows['pinnacle_star']) == {'H2', 'H4'} and set(rows['star']) == {'H1', 'H3'}
-    assert set(rows['pinnacle']) == {'H2', 'H4'} and set(rows['surface']) == {'H1', 'H3'}
+    assert set(rows['pinnacle']) == {'H2', 'H4'} and set(rows['surface']) == {'H1', 'H2', 'H3', 'H4'}
     summary = runner.summarize(rows, hashes)
     assert summary['H2']['pinnacle_star']['crossover_vs_direct'] == 2000
+    assert summary['H2']['surface']['crossover_vs_direct'] == 3000 and summary['H1']['surface']['crossover_vs_direct'] == 4000
 
 
 @pytest.mark.parametrize('filename', ['pinnacle.json', 'pinnacle_star.json'])

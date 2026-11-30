@@ -41,7 +41,8 @@ def independent_resources_and_losses(w, ensemble, nT, ch=BASELINE, fc=None):
     batches = tau//2
     blocks = max(3, ceil((w + 5)/8))
     period = max(30, fc.reaction_cycles)
-    fixed = w + fc.seed_transfer_slots + fc.engine_startup_slots + fc.extra_batch_slots*batches
+    fixed = ((w if fc.final_measurements else 0) + fc.seed_transfer_slots + fc.engine_startup_slots
+             + fc.extra_batch_slots*batches)
     expected_cycles = period*(fixed + 5*batches/0.99) + fc.seed_attempt_cycles/fc.seed_success
     h = blocks*period/30*fc.logical_error_scale*-log1p(-frozen.p_block())
     # A geometric trial has E[exp(-hG)]=(1-r)exp(-h)/(1-r exp(-h)).
@@ -120,6 +121,16 @@ def test_reaction_limited_slots_stretch_time_and_error_exposure():
     assert row['logical_cycle_cycles'] == 100
     assert row['cycles'] == pytest.approx(counted['cycles'])
     assert row['loss_data'] == pytest.approx(counted['data'], rel=1e-12)
+
+
+def test_quops_has_no_final_readout_slots_unless_requested():
+    assert frozen.BASELINE.final_measurements is False
+    w, hw = 18, HARDWARE['H2']
+    a = frozen.evaluate(w, 'deep', hw, BASELINE, 24)
+    b = frozen.evaluate(w, 'deep', hw, BASELINE, 24, frozen.vary(final_measurements=True))
+    assert b['cycles'] - a['cycles'] == pytest.approx(w*a['logical_cycle_cycles'])
+    counted = independent_resources_and_losses(w, 'deep', 24, fc=frozen.vary(final_measurements=True))
+    assert b['cycles'] == pytest.approx(counted['cycles'], rel=1e-12)
 
 
 def test_three_distinct_magic_ports_set_the_minimum_footprint():

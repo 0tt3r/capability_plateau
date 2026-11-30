@@ -84,7 +84,7 @@ class Choices:
     seed_transfer_slots: int = 6              # [choice] seed transfer, internal teleport, port reset
     engine_startup_slots: int = 3             # [choice] first Toffoli completes at slot eight, then every five
     seed_patch_error_per_cycle: float = 3e-10  # [choice] uniform d=15 surface-law storage estimate
-    final_measurements: bool = True           # [choice] w readout slots; False gives N_M = 0, as for QUOPS in the paper
+    final_measurements: bool = False          # [draft] QUOPS has no final readout, so N_M = 0; True adds w readout slots
 
 
 BASELINE = Choices()

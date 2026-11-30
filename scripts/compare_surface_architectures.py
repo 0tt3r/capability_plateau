@@ -25,11 +25,12 @@ import numpy as np
 from capability import curves, direct, surface
 from capability.config import BASELINE, HARDWARE, N_MAX, PBC, PBC_DRAFT_BOUND, PBC_UNITS
 
+COMMON_CLOCK = replace(BASELINE, cycle_seconds=1e-6)
 VARIANTS = {
-    'pbc_1us': ('Sequential PBC, 1 us', PBC, BASELINE),
-    'pbc_units': ('Parallel PBC units, 1 us', PBC_UNITS, BASELINE),
-    'pbc_bound': ('PBC throughput bound', PBC_DRAFT_BOUND, BASELINE),
-    'pbc_600ns': ('Sequential PBC, 600 ns', PBC, replace(BASELINE, cycle_seconds=600e-9)),
+    'pbc_1us': ('Sequential PBC, 1 us', PBC, COMMON_CLOCK),
+    'pbc_units': ('Parallel PBC units, 1 us', PBC_UNITS, COMMON_CLOCK),
+    'pbc_bound': ('PBC throughput bound, 1 us', PBC_DRAFT_BOUND, COMMON_CLOCK),
+    'pbc_600ns': ('Sequential PBC, 600 ns', PBC, BASELINE),
 }
 PROBES = (1e3, 1e4, 1e5, N_MAX)
 

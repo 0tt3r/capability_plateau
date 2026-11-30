@@ -1,10 +1,10 @@
 """Direct implementation (draft Sec. 3.2): QUOPS circuits on physical qubits, no encoding, no mitigation.
 
-Schedule model [choice]: every native operation takes one time step. Preparation and measurement are one
-step each. A CNOT layer is one step on all-to-all hardware; on the grid it is preceded by SWAP rounds of
+Schedule model [choice]: every native operation takes one time step. QUOPS has no state preparation or
+final readout [draft]; with ch.prep_and_readout they are one step each. A CNOT layer is one step on all-to-all hardware; on the grid it is preceded by SWAP rounds of
 three CNOT steps each. A rotation layer lasts as long as its slowest qubit (R_Y takes 5 steps).
-Fault locations: every CNOT (eps_2q), every preparation and measurement (eps_2q), every one-qubit gate
-(eps_1q), and, if idle_errors, every step in which a data qubit is untouched (eps_1q). Empty grid sites
+Fault locations: every CNOT (eps_2q), every one-qubit gate (eps_1q), every preparation and measurement
+(eps_2q) if ch.prep_and_readout, and, if idle_errors, every step in which a data qubit is untouched (eps_1q). Empty grid sites
 carry no information and never fault.
 
 The no-fault probability of one circuit is prod(1 - p_loc). Its mean over the ensemble factorizes over
@@ -53,7 +53,8 @@ def mean_no_fault(w, ensemble, hw, ch, seed=0):
     """(mean no-fault probability, Monte Carlo standard error) for one width and ensemble."""
     n_rot, n_cnot = layer_counts(w, ensemble)
     l2 = log(1 - hw.eps_2q)
-    fixed = 2*w*l2 + n_rot*log_rotation_layer(w, hw, ch)       # preparation, measurement, rotations
+    boundary = 2*w*l2 if ch.prep_and_readout else 0.           # w preparations and w measurements
+    fixed = boundary + n_rot*log_rotation_layer(w, hw, ch)
     if hw.connectivity == 'all_to_all':
         return exp(fixed + n_cnot*(w//2)*l2), 0.
     r, c = grid_shape(w)

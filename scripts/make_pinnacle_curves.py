@@ -32,7 +32,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from capability import curves, frozen_pinnacle, pinnacle, surface
-from capability.config import BASELINE, HARDWARE, N_MAX
+from capability.config import BASELINE, GB_CYCLE_SECONDS, HARDWARE, N_MAX, SURFACE_CYCLE_SECONDS
 
 PROBES = (1e4, N_MAX)
 KEYS = ('H1', 'H2', 'H3', 'H4')
@@ -42,16 +42,16 @@ PINNACLE, PINNACLE_LIGHT, FROZEN = '#087858', '#6fbfa6', '#8c564b'   # the green
 INK, MUTED = '#2b2b2b', '#8a8a8a'
 PAPER = 'https://arxiv.org/html/2602.11457v2'
 HASH_FORMAT = 'canonical-json-sha256-v1'
-PINNACLE_CYCLE = 12*1e-7                                   # 12 t_op with t_op = 100 ns
+PINNACLE_CYCLE = GB_CYCLE_SECONDS                          # config.GB_CYCLE_STEPS t_op with t_op = 100 ns
 PINNACLE_CH = replace(BASELINE, cycle_seconds=PINNACLE_CYCLE)
-SURFACE_CYCLE = 6e-7                                        # 6 t_op: the surface-code cycle of Sec. 3.5
+SURFACE_CYCLE = SURFACE_CYCLE_SECONDS                       # 6 t_op: the surface-code cycle of Sec. 3.5
 SURFACE_CH = replace(BASELINE, cycle_seconds=SURFACE_CYCLE)   # the surface-code comparison curve (cached model, 600 ns)
 SURFACE_OPTIMIZED = replace(SURFACE_CH, factories=('cultivation', 'jws_winners', 'catalogue_winners'))   # the options that set a point on the extended curve
 # All-to-all hardware: fold-transversal cultivation (Sahay, Tsai, Chang, arXiv:2509.05212) replaces color-code cultivation,
 # which it outperforms, because it needs the non-local operations that only H2 and H4 provide.
 ALL_TO_ALL_FACTORIES = ('fold_cultivation', 'litinski')
 SURFACE_OPTIMIZED_A2A = replace(SURFACE_CH, factories=ALL_TO_ALL_FACTORIES + ('jws_fold_winners', 'catalogue_fold_winners'))
-FROZEN_QUOPS = frozen_pinnacle.vary(final_measurements=False)  # N_M = 0 for QUOPS, as in the surface-code model
+FROZEN_QUOPS = frozen_pinnacle.BASELINE                    # N_M = 0 for QUOPS is the default of every model
 FAMILIES = ('reference', 'surface_fold', 'surface_jws', 'surface_catalogue', 'gb_cat_cult')
 PLATEAU_WIDTH = 936                                         # largest deep width that completes within the week at 1.2 us
 # One row per supply that can win somewhere on the Pinnacle curve; the filters are substrings of the supply names of

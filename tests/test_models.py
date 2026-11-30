@@ -55,19 +55,22 @@ def test_two_qubits_need_no_routing():
 
 def test_all_to_all_closed_form_by_hand():
     """w = 4 shallow on H2: 4 layers = 2 rotation layers (D = 5 unless no qubit has Y) and 2 CNOT layers of
-    2 CNOTs, plus 4 preparations and 4 measurements."""
+    2 CNOTs. QUOPS has no preparation or readout; on request they add 4 preparations and 4 measurements."""
     p = HARDWARE['H2'].eps_2q
     pD = {1: (1/3)**4, 3: (2/3)**4 - (1/3)**4, 5: 1 - (2/3)**4}
     rot = sum(pr*(1 - p)**(4*D) for D, pr in pD.items())
-    expected = (1 - p)**8*(1 - p)**4*rot**2
+    expected = (1 - p)**4*rot**2
     assert direct.mean_no_fault(4, 'shallow', HARDWARE['H2'], BASELINE)[0] == pytest.approx(expected, rel=1e-12)
+    charged = direct.mean_no_fault(4, 'shallow', HARDWARE['H2'], vary(prep_and_readout=True))[0]
+    assert charged == pytest.approx((1 - p)**8*expected, rel=1e-12)
 
 
 @pytest.mark.parametrize('key', ['H1', 'H3'])
 @pytest.mark.parametrize('w,ensemble', [(4, 'shallow'), (12, 'deep'), (100, 'shallow'), (300, 'deep')])
 @pytest.mark.parametrize('executions', [1, 10_000])
-def test_surface_design_meets_its_own_constraints(key, w, ensemble, executions):
-    hw, ch = HARDWARE[key], vary(executions=executions)
+@pytest.mark.parametrize('readout', [False, True])
+def test_surface_design_meets_its_own_constraints(key, w, ensemble, executions, readout):
+    hw, ch = HARDWARE[key], vary(executions=executions, prep_and_readout=readout)
     x = surface.min_qubits(w, ensemble, hw, ch)
     n_rot, _ = quops.layer_counts(w, ensemble)
     d, F = x['distance'], x['factories']
@@ -76,8 +79,9 @@ def test_surface_design_meets_its_own_constraints(key, w, ensemble, executions):
     states = w*n_rot*nT
     batch = F*f.states_per_batch
     waves, last = divmod(states-1, batch)
-    cycles = f.batch_cycles + waves*max(f.batch_cycles, batch*d) + (last+1)*d + w*d
+    cycles = f.batch_cycles + waves*max(f.batch_cycles, batch*d) + (last+1)*d + (w*d if readout else 0)
     assert x['cnot_cycles'] == 0
+    assert x['final_measurements'] == (w if readout else 0)
     assert x['data_tiles'] == surface.data_tiles(w, ch)
     assert x['buffer_tiles'] == batch
     assert cycles == pytest.approx(x['cycles'])
@@ -104,7 +108,8 @@ def brute_force_min_qubits(w, ensemble, hw, ch):
         for d in range(3, 61, 2):
             batch = F*f.states_per_batch
             waves, last = np.divmod(R*nT-1, batch)
-            cycles = f.batch_cycles + waves*np.maximum(f.batch_cycles, batch*d) + (last+1)*d + w*d
+            cycles = (f.batch_cycles + waves*np.maximum(f.batch_cycles, batch*d) + (last+1)*d
+                      + (w*d if ch.prep_and_readout else 0))
             tiles = area+batch
             loss = tiles*cycles*-log1p(-surface.p_sc(d, hw, ch)) + R*nT*-log1p(-f.error) + R*eps**2
             per_copy = np.minimum(np.floor(week/cycles), M)

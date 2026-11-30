@@ -38,7 +38,9 @@ def test_gate_schedule_reproduces_all_saved_optimistic_designs(label, stress):
     name = 'omitted_toshio_sector_stress' if stress else 'adopted'
     reference = REFERENCE['hardware'][label][name]
     settings = replace(STAR_BASELINE, surface_architecture=None, omitted_sector_stress=stress)
-    actual = star.sweep(HARDWARE[label], BASELINE, settings)
+    # The saved designs predate the t_op clock rule and the removal of preparation and readout.
+    saved_conventions = replace(BASELINE, cycle_seconds=1e-6, prep_and_readout=True)
+    actual = star.sweep(HARDWARE[label], saved_conventions, settings)
     expected = reference['rows']
     assert len(actual) == len(expected)
     for row, saved in zip(actual, expected):

@@ -9,6 +9,11 @@ from dataclasses import dataclass, replace
 P = 1e-3                       # [draft] physical error parameter, fixed throughout
 WEEK_SECONDS = 7*24*3600       # [draft] time budget
 N_MAX = 1e6                    # [choice] largest machine considered; curves and probes stop here
+T_OP = 100e-9                  # [draft] duration of every native physical operation (Sec. 2.1)
+SURFACE_CYCLE_STEPS = 6        # [draft] surface code: preparation, four CNOT layers, measurement (Sec. 3.5)
+GB_CYCLE_STEPS = 12            # [choice] Pinnacle GB blocks: steps per syndrome-extraction round; source to be confirmed
+SURFACE_CYCLE_SECONDS = SURFACE_CYCLE_STEPS*T_OP   # 600 ns: surface code, STAR, and surface-code factories
+GB_CYCLE_SECONDS = GB_CYCLE_STEPS*T_OP             # 1.2 us: Pinnacle, Frozen Pinnacle, and the Pinnacle + STAR host
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,9 @@ class Choices:
     # ---- shared
     threshold: float = 0.5               # [draft] pass if mean no-fault probability >= exp(-threshold)
     executions: int = 1                  # [choice] runs that must fit in the week; the draft states no shot count
+    prep_and_readout: bool = False       # [draft] QUOPS has no state preparation or final readout. True charges
+                                         #          w preparations and w readouts (direct: 2w locations at eps_2q;
+                                         #          sequential PBC and STAR: w transformed readouts of d cycles each)
     # ---- direct implementation (Sec. 3.2)
     idle_errors: bool = True             # [choice] each data qubit untouched in a time step is a location at eps_1q
     rotation_compile: str = 'euler'      # [choice] 'euler': R_Z 1, R_X 3 (H Z H), R_Y 5 (S H Z H Sdg) time steps;
@@ -57,7 +65,8 @@ class Choices:
                                          #          a number: stochastic failure gets the whole threshold and the
                                          #          summed synthesis error has this separate budget
     factories: tuple = ('cultivation', 'litinski')   # [choice] which published factory families may be used
-    cycle_seconds: float = 1e-6          # [choice] surface-code cycle; only enters the one-week limit
+    cycle_seconds: float = SURFACE_CYCLE_SECONDS   # [draft] surface-code cycle, six native steps; only enters
+                                         #          the one-week limit. GB blocks use GB_CYCLE_SECONDS.
 
 
 BASELINE = Choices()

@@ -54,8 +54,13 @@ def test_parallel_schedule_has_no_cnot_term_and_charges_all_units():
     assert r['tiles'] == 4*(r['data_tiles_per_unit']+r['correction_tiles_per_unit']+r['buffer_tiles_per_unit'])
     assert r['qubits_per_copy'] == 2*13**2*r['tiles']+8*f.qubits
     assert r['cnot_cycles'] == 0
+    assert r['final_measurement_cycles'] == 0       # QUOPS has no final readout
     assert r['cycles'] == surface_units.pipeline_cycles(
-        r['T_layers'],r['unit_cycles'],r['units'],PBC_UNITS.reaction_cycles,8*13)
+        r['T_layers'],r['unit_cycles'],r['units'],PBC_UNITS.reaction_cycles,0)
+    charged=surface_units.evaluate_design(8,'shallow',HARDWARE['H1'],replace(BASELINE,prep_and_readout=True),13,f,30,2,4)
+    assert charged['final_measurement_cycles'] == 8*13
+    assert charged['cycles'] == surface_units.pipeline_cycles(
+        charged['T_layers'],charged['unit_cycles'],charged['units'],PBC_UNITS.reaction_cycles,8*13)
 
 
 @pytest.mark.parametrize('multiple',[False,True])

@@ -191,7 +191,9 @@ def _block(w, n_cnot, d, ch, sc):
         return _Block(surface.data_tiles(w, ch, arch), service, cnot_cycles=0, readout_cycles=readout)
     cnot = n_cnot*(2*d if sc.cnot_layer == 'parallel' else w*d)
     service = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
-    return _Block(ceil(sc.tiles_per_data_patch*w), service, cnot, readout_cycles=d, initialization_cycles=d)
+    boundary = d if ch.prep_and_readout else 0       # QUOPS has no state preparation or final readout [draft]
+    return _Block(ceil(sc.tiles_per_data_patch*w), service, cnot, readout_cycles=boundary,
+                  initialization_cycles=boundary)
 
 
 def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
@@ -271,7 +273,7 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
     if sc.surface_architecture is not None:
         arch = sc.surface_architecture
         row.update(schedule=arch.schedule, layout=arch.layout, surface_architecture=asdict(arch),
-                   final_measurements=w, data_tiles=block.data_tiles, buffer_tiles=stations, tiles=live_tiles,
+                   final_measurements=w if ch.prep_and_readout else 0, data_tiles=block.data_tiles, buffer_tiles=stations, tiles=live_tiles,
                    consumption_cycles=float(resource_states*block.service + block.readout_cycles))
     return row
 

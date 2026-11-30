@@ -5,8 +5,14 @@ counted sequential Pauli-based computation (PBC), parallel PBC units, and separa
 Pinnacle, and Frozen Pinnacle resource estimates for QUOPS.
 
 The default surface-code model is `PBC` (`PBC_COLUMNS` is the same model). It absorbs all Clifford
-gates, including CNOTs, into Pauli axes and charges sequential magic-state consumption, transformed
-final measurements, a counted fast-block layout, cold factory startup, and output buffers.
+gates, including CNOTs, into Pauli axes and charges sequential magic-state consumption, a counted
+fast-block layout, cold factory startup, and output buffers.
+
+Two conventions hold in every model. QUOPS has no state preparation or final readout, so none is
+charged (`Choices.prep_and_readout` in `capability/config.py` charges both, and
+`scripts/what_matters.py` reports the effect). Cycle times follow the 100 ns native operation time:
+600 ns (six steps) for the surface code, STAR, and surface-code factories, and 1.2 µs (twelve steps,
+`GB_CYCLE_STEPS`) for Pinnacle, Frozen Pinnacle, and the Pinnacle + STAR host.
 
 Read [the methods note](docs/quops_direct_and_surface.md),
 [the PBC architecture specification](docs/surface_architectures.md), and
@@ -49,8 +55,9 @@ comparison (`supply_verdict`), and the sensitivities; see
 `make_pinnacle_star_curves.py` evaluates a serial Pinnacle processing unit with a
 surface-code STAR station on H2 and H4. See [the Pinnacle + STAR model](docs/all_to_all_star.md).
 `make_quops_comparison.py` draws the combined figure from cached results. It uses
-surface code and STAR on H1/H3, Pinnacle and Pinnacle + STAR on H2/H4, and direct
-execution on all four panels.
+direct execution and the sequential-PBC surface code on all four panels, STAR on H1/H3,
+and Pinnacle and Pinnacle + STAR on H2/H4. On H2/H4 the surface code uses fold-transversal
+cultivation in place of color-code cultivation, as `make_pinnacle_curves.py` computes it.
 The notebook [quops_walkthrough.ipynb](notebooks/quops_walkthrough.ipynb) independently calculates
 one direct and one sequential PBC design before constructing the curves.
 
@@ -86,7 +93,7 @@ The main figure compares direct execution, Clifford+T with sequential PBC, and t
 optimistic two-qubit STAR model on H1 and H3. STAR uses circuit-derived acceptance and retained
 single-fault errors. It charges preparation, retries, and supply time for ideal auxiliary
 corrections. Both encoded approaches use the same counted fast block, absorb CNOTs into Pauli axes,
-consume states sequentially, and charge the transformed final readouts. STAR prepares known angles
+and consume states sequentially. STAR prepares known angles
 in synchronized batches with one output buffer per station. The historical single-qubit preparation model
 and the preparation diagnostics have separate figures. [Comparison figure](figures/star_comparison.png) ·
 [Saved designs](results/star_comparison.json)
@@ -96,7 +103,7 @@ and the preparation diagnostics have separate figures. [Comparison figure](figur
 | H1 | 3,257–7,315 and 9,317–11,299 | 1,156 | 39,721 |
 | H3 | 2,669–9,735 and 10,285–11,187 | 3,136 | 46,089 |
 
-Both endpoints in the table are inclusive. The estimator uses a 1 µs cycle, H1/H3 noise rates,
+Both endpoints in the table are inclusive. The estimator uses the 600 ns surface-code cycle, H1/H3 noise rates,
 $k=3,5,7,9$, and odd STAR computation distances 3–31. Independent reference data cover 114
 historical gate-scheduled designs. [STAR methods](docs/star_surface_code_estimation.md) ·
 [Assumption decisions](docs/star_two_qubit_assumption_responses.md) ·

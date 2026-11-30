@@ -19,7 +19,9 @@ $U$ units supplies $U-1$ layers per wave. The default menu has $U=2,\ldots,8$. P
 Endpoint units are conservatively charged as full interior units. For $D=L_Rn_T$ input T layers,
 $q=\lfloor(D-1)/(U-1)\rfloor$, $r=D-q(U-1)$, unit preparation time $t_u$, and reaction time $t_r$,
 
-$$C=t_u+q\max(t_u,(U-1)t_r)+rt_r+wd.$$
+$$C=t_u+q\max(t_u,(U-1)t_r)+rt_r.$$
+
+QUOPS has no final readout. With `prep_and_readout`, $w$ transformed readouts add $wd$ cycles.
 
 All allocated tiles remain live for this duration. The loss and execution constraints are the
 same as for sequential PBC. The pipeline is compared against independent wave scheduling in the

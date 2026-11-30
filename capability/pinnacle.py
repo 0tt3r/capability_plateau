@@ -33,7 +33,7 @@ from math import ceil, expm1, log1p
 import numpy as np
 
 from . import pinnacle_factories as pf
-from .config import N_MAX, WEEK_SECONDS
+from .config import N_MAX, SURFACE_CYCLE_SECONDS, WEEK_SECONDS
 from .quops import ENSEMBLES, layer_counts, size
 from .surface import EPS, FIT, NT
 
@@ -69,8 +69,8 @@ class Choices:
     adapter_distances: tuple = pf.ADAPTER_DISTANCES
     supply_filter: tuple = ()          # if given, keep only supplies whose name contains one of these strings
     inplace_reject: float = 0.875      # rejection per attempt of every in-place engine (best quoted, arXiv:2606.28518)
-    surface_cycle_seconds: float = 6e-7  # [draft] 6 t_op: cycle of the surface-code factories and layouts behind the adapter
-    final_measurements: bool = False   # [draft] QUOPS has no final measurements (Sec. 2.2), so N_M = 0 as in Sec. 4.8
+    surface_cycle_seconds: float = SURFACE_CYCLE_SECONDS  # [draft] 6 t_op: surface-code factories and layouts behind the adapter
+    final_measurements: bool = False   # [draft] QUOPS has no final readout, so N_M = 0 as in every other model
 
 
 # The magic engines and factories that set a point on the exact Pinnacle curves (every even width, H2 and H4, full menus;

@@ -17,11 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from capability import pinnacle, surface                     # noqa: E402
-from capability.config import BASELINE, HARDWARE, N_MAX       # noqa: E402
+from capability.config import BASELINE, GB_CYCLE_SECONDS, HARDWARE, N_MAX       # noqa: E402
 from capability.quops import ENSEMBLES, size                  # noqa: E402
 
-PINNACLE_CH = replace(BASELINE, cycle_seconds=1.2e-6)
-SURFACE_CH = replace(BASELINE, cycle_seconds=6e-7, factories=('fold_cultivation', 'litinski', 'jws', 'catalogue'))
+PINNACLE_CH = replace(BASELINE, cycle_seconds=GB_CYCLE_SECONDS)
+SURFACE_CH = replace(BASELINE, factories=('fold_cultivation', 'litinski', 'jws', 'catalogue'))   # BASELINE is 6 t_op
 PINNACLE_FULL = pinnacle.vary(families=('surface_fold', 'surface_jws', 'surface_catalogue', 'reference', 'gb_cat_cult'),
                               supply_filter=())
 FROZEN_FULL = replace(pinnacle.FROZEN_T, families=('surface_fold', 'surface_jws', 'surface_catalogue'), supply_filter=())

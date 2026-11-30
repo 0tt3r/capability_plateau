@@ -24,12 +24,14 @@ from capability.factories import FACTORIES
 
 OUT=ROOT/'results/architecture_audit_v3'
 FIG=ROOT/'figures/architecture_audit_v3'
+# Keep the original 1 µs audit as a comparison case alongside the 600 ns manuscript baseline.
+COMMON_CLOCK=replace(BASELINE,cycle_seconds=1e-6)
 VARIANTS={
-    'draft_bound':('PBC throughput bound',PBC_DRAFT_BOUND,BASELINE,'optimistic bound'),
-    'sequential':('Sequential PBC',PBC_COLUMNS,BASELINE,'finite-buffer resource model'),
-    'parallel_units':('PBC units (2–8)',PBC_UNITS,BASELINE,'published protocol; modeled factory interface'),
-    'sequential_600ns':('Sequential PBC, 600 ns',PBC_COLUMNS,replace(BASELINE,cycle_seconds=600e-9),'clock sensitivity'),
-    'parallel_units_600ns':('PBC units, 600 ns',PBC_UNITS,replace(BASELINE,cycle_seconds=600e-9),'clock sensitivity'),
+    'draft_bound':('PBC throughput bound, 1 µs',PBC_DRAFT_BOUND,COMMON_CLOCK,'optimistic bound'),
+    'sequential':('Sequential PBC, 1 µs',PBC_COLUMNS,COMMON_CLOCK,'finite-buffer resource model'),
+    'parallel_units':('PBC units (2–8), 1 µs',PBC_UNITS,COMMON_CLOCK,'published protocol; modeled factory interface'),
+    'sequential_600ns':('Sequential PBC, 600 ns',PBC_COLUMNS,BASELINE,'clock sensitivity'),
+    'parallel_units_600ns':('PBC units, 600 ns',PBC_UNITS,BASELINE,'clock sensitivity'),
 }
 
 
@@ -110,7 +112,7 @@ def resource_audit():
         record['costed_pbc_envelope']=record['models']['sequential']['surface']+record['models']['parallel_units']['surface']
         record['multi_execution']={}
         for key,a in (('sequential',PBC_COLUMNS),('parallel_units',PBC_UNITS)):
-            ch=replace(BASELINE,executions=10000)
+            ch=replace(COMMON_CLOCK,executions=10000)
             print(hwkey,key,'10000 executions',flush=True)
             rows=surface.sweep(hw,ch,a)
             record['multi_execution'][key]=dict(choices=asdict(ch),best=surface.best_at(1e6,hw,ch,rows,a))
@@ -118,8 +120,8 @@ def resource_audit():
         # that 8 units are globally optimal.
         a=replace(PBC_UNITS,units=tuple(range(2,17)))
         print(hwkey,'expanded unit menu',flush=True)
-        rows=surface.sweep(hw,BASELINE,a)
-        record['expanded_unit_menu']=dict(architecture=asdict(a),best=surface.best_at(1e6,hw,BASELINE,rows,a))
+        rows=surface.sweep(hw,COMMON_CLOCK,a)
+        record['expanded_unit_menu']=dict(architecture=asdict(a),best=surface.best_at(1e6,hw,COMMON_CLOCK,rows,a))
         results[hwkey]=record
     for key,source in (('H2','H1'),('H4','H3')):
         record=deepcopy(results[source])
@@ -136,10 +138,10 @@ def fixed_design_tradeoff():
     f=next(f for f in FACTORIES if f.qubits == 30700)
     rows=[]
     for count in (1,2,4,8):
-        r=surface_pbc.evaluate_design(32,'deep',HARDWARE['H1'],BASELINE,21,f,40,count,PBC_COLUMNS)
+        r=surface_pbc.evaluate_design(32,'deep',HARDWARE['H1'],COMMON_CLOCK,21,f,40,count,PBC_COLUMNS)
         rows.append(dict(model='sequential',**r))
         for u in (2,3,4,6,8,12,16):
-            r=surface_units.evaluate_design(32,'deep',HARDWARE['H1'],BASELINE,21,f,40,count,u)
+            r=surface_units.evaluate_design(32,'deep',HARDWARE['H1'],COMMON_CLOCK,21,f,40,count,u)
             rows.append(dict(model='parallel_units',**r))
     return dict(w=32,ensemble='deep',distance=21,T_per_rotation=40,rows=rows)
 

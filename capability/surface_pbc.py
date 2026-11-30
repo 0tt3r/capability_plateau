@@ -1,7 +1,8 @@
 """Sequential fast-block PBC with a finite-buffer factory schedule.
 
 All Cliffords are absorbed into measurement axes. A run consumes R*n_T magic
-states, then measures w transformed readouts sequentially. Factories start cold,
+states. QUOPS has no final readout [draft]; with ch.prep_and_readout the run then
+measures w transformed readouts sequentially. Factories start cold,
 produce synchronized batches, and transfer them into F*B distance-d buffer tiles.
 The next batch is launched just in time for the buffers to empty (or immediately
 after the previous production if supply is slower). Thus no unbounded inventory
@@ -61,9 +62,12 @@ def _validate(w, ensemble, ch, architecture):
 
 
 def measurement_times(w, d, ch, architecture=PBC):
-    """Cycles per resource-state measurement and for all transformed QUOPS readouts."""
+    """Cycles per resource-state measurement and for the final readouts.
+
+    QUOPS has no final readout [draft]. With ch.prep_and_readout the w transformed readouts take d cycles each.
+    """
     service = ch.t_per_injection_steps*d + architecture.delivery_cycles + architecture.feedforward_cycles
-    return service, w*d
+    return service, (w*d if ch.prep_and_readout else 0)
 
 
 def patch_resources(tiles, cycles, d, hw, ch, factory_qubits):
@@ -121,7 +125,7 @@ def evaluate_design(w, ensemble, hw, ch, d, f, nt, factories, architecture=PBC):
                schedule=architecture.schedule, layout=architecture.layout,
                factory_batch_size=f.states_per_batch, factory_batch_cycles=f.batch_cycles,
                startup_cycles=f.batch_cycles if architecture.supply == 'buffered' else 0,
-               final_measurements=w, cnot_cycles=0,
+               final_measurements=w if ch.prep_and_readout else 0, cnot_cycles=0,
                consumption_cycles=states*row['service_cycles']+row['final_measurement_cycles'])
     if architecture.supply == 'throughput_bound':
         row['schedule_status'] = 'optimistic throughput lower bound; not a delivery schedule'

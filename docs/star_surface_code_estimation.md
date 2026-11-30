@@ -99,8 +99,8 @@ rotations and readouts. A STAR attempt measures the current Pauli product jointl
 with $Z$ on the angle state, reads the ancilla in $X$, and tracks the Pauli byproduct.
 On the wrong-sign outcome the next attempt uses the doubled angle on the same axis.
 The counted fast block performs one such measurement at a time. Each accepted
-state costs the shared PBC service time $h$ (default $d$ cycles). The final $w$
-transformed readouts take $wd$ cycles. [PBC architecture](surface_architectures.md)
+state costs the shared PBC service time $h$ (default $d$ cycles). QUOPS has no
+final readout, so none is charged. [PBC architecture](surface_architectures.md)
 
 Within an input rotation layer, conjugation by a common Clifford preserves
 commutation. Stations start cold and prepare up to $F$ known angles in parallel.
@@ -112,7 +112,7 @@ time is $2Bh$ in addition to the preparation waits and auxiliary service.
 
 The live area is $A_{\rm col}(w)+F$ distance-$d$ tiles, including one output
 buffer per station. The footprint adds $F(2d_p-1)^2$ physical preparation qubits.
-All live tiles accrue patch-cycle loss throughout the run at the shared 1 µs clock.
+All live tiles accrue patch-cycle loss throughout the run at the shared 600 ns surface-code clock.
 
 The adopted additional preparation allowance is zero. The error criterion is
 
