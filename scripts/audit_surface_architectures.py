@@ -74,17 +74,20 @@ def layout_audit():
                                             scope='one-row routing realization only'))
 
 
-def circuit_audit():
+def circuit_audit(*, star_rotations=False):
     rows=[]
     for w,ensemble in ((2,'shallow'),(2,'deep'),(4,'shallow'),(4,'deep'),(6,'shallow'),(6,'deep')):
         seed=20261109+w+(100 if ensemble == 'deep' else 0)
         print('Circuit audit',w,ensemble,flush=True)
-        layers=pbc_compile.synthesized_quops_layers(w,ensemble,seed)
+        if star_rotations:
+            layers=list(pbc_compile.native_quops_layers(w,ensemble,seed))
+        else:
+            layers=pbc_compile.synthesized_quops_layers(w,ensemble,seed)
         result=pbc_compile.compile_layers(layers,w)
         assert result['unitary_error'] < 1e-10 and result['max_within_layer_commutator'] < 1e-10
         row={k:v for k,v in result.items() if k not in ('original','rotations','final_operators')}
-        row.update(w=w,ensemble=ensemble,seed=seed,synthesis_tolerance=.05,
-                   circuit_layers=[[[name,list(q)] for name,q in layer] for layer in layers],
+        row.update(w=w,ensemble=ensemble,seed=seed,synthesis_tolerance=0. if star_rotations else .05,
+                   circuit_layers=layers,
                    max_pauli_weight=max(sum(c != 'I' for c in s[1:]) for s in result['axes']))
         rows.append(row)
     return rows
@@ -142,7 +145,7 @@ def fixed_design_tradeoff():
 
 
 def star_comparison(hardware):
-    """Keep STAR's layered architecture explicit, with matched clocks/task."""
+    """Compare both STAR preparation models on the shared sequential PBC block."""
     output={}
     for key,record in hardware.items():
         if key not in ('H1','H3'):
@@ -155,18 +158,11 @@ def star_comparison(hardware):
             for name,sc in (('m1',STAR_SINGLE_QUBIT),('m2',STAR_BASELINE)):
                 print('STAR comparison',key,name,clock,flush=True)
                 rows=star.sweep(HARDWARE[key],ch,sc)
-                points=sorted({r['qubits'] for r in rows+ref+record['direct']}|{1e6})
-                above=curves.curve(rows,points)>np.maximum(curves.curve(ref,points),curves.curve(record['direct'],points))
-                intervals=[]
-                start=None
-                for i,yes in enumerate(above):
-                    if yes and start is None:
-                        start=points[i]
-                    if start is not None and (not yes or i == len(points)-1):
-                        intervals.append([start,points[i]])
-                        start=None
-                entry[name]=dict(architecture='original layered STAR reference',rows=rows,
-                                 best=star.best_at(1e6,rows),above_direct_and_sequential_pbc=intervals)
+                intervals=curves.lead_intervals(rows,ref+record['direct'])
+                # The audit historically clips the upper endpoint to its largest probe.
+                entry[name]=dict(architecture='sequential PBC STAR',star_choices=asdict(sc),rows=rows,
+                                 best=star.best_at(1e6,rows),above_direct_and_sequential_pbc=[
+                                     [lo,min(hi,10**6)] for lo,hi in intervals])
             output[key][str(clock)]=entry
     return output
 
@@ -211,7 +207,8 @@ def plot_results(data):
 def main():
     OUT.mkdir(exist_ok=True)
     FIG.mkdir(exist_ok=True)
-    data=dict(provenance=provenance(),layout_audit=layout_audit(),circuit_audit=circuit_audit())
+    data=dict(provenance=provenance(),layout_audit=layout_audit(),circuit_audit=circuit_audit(),
+              star_circuit_audit=circuit_audit(star_rotations=True))
     (OUT/'layout_and_circuits.json').write_text(json.dumps(data,indent=1,allow_nan=False)+'\n')
     data.update(hardware=resource_audit(),fixed_design_tradeoff=fixed_design_tradeoff())
     data['star_comparison']=star_comparison(data['hardware'])

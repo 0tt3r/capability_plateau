@@ -1,35 +1,52 @@
 """STAR capability with m=1 or m=2 preparation on a 2D surface-code grid.
 
-The schedule groups rotations over F ancilla patches for preparation. Within a group,
-RUS proceeds in synchronized rounds, with geometric preparation retries. We
-calculate expected duration, including the slowest preparation and RUS paths.
+Sequential PBC absorbs Cliffords into rotation axes and final readouts. Within a
+commuting QUOPS layer, stations prepare known angles in parallel. The fast block
+consumes accepted states one at a time, including retries and auxiliary rotations.
 Jensen's inequality turns expected additive loss into a conservative mean
-no-fault bound *within the effective stochastic model*. A separate Markov
-deadline bound avoids claiming that expected runtime guarantees completion.
+no-fault bound *within the effective stochastic model*. The adopted comparison
+uses mean runtime against one week, matching the surface-code baseline, without
+a deadline-tail guarantee. The historical Markov convention remains selectable.
 
 Injection is a leading-order analytic model, with explicit uncalibrated yield
 and background-error assumptions. See docs/star_surface_code_estimation.md.
 """
+from dataclasses import asdict, dataclass
 from functools import lru_cache
 from math import ceil, exp, log, sqrt
 
 import numpy as np
 
+from . import surface, surface_pbc
 from .config import N_MAX, STAR_BASELINE, WEEK_SECONDS
 from .quops import ENSEMBLES, layer_counts, size
-from .star_states import state_profile, uniform_angles
-from .surface import p_sc
+from .star_states import state_profile, uniform_angles, transversal_correction_resources
+from .star_data import validate_counted
 
 
 def _validate(hw, ch, sc):
     if hw.connectivity != 'grid':
         raise ValueError('Toshio STAR currently supports H1/H3 (2D grid) only')
-    if not 0 < sc.deadline_failure < min(1 - exp(-ch.threshold), .1):
+    if sc.deadline_model not in ('mean', 'markov'):
+        raise ValueError('Unknown deadline_model')
+    if sc.deadline_model == 'markov' and not 0 < sc.deadline_failure < min(1 - exp(-ch.threshold), .1):
         raise ValueError('deadline_failure must leave a positive success budget')
+    if sc.state_model not in ('legacy', 'counted'):
+        raise ValueError('Unknown STAR state_model')
+    if sc.state_model == 'counted':
+        validate_counted(hw, sc)
+    elif sc.omitted_sector_stress:
+        raise ValueError('omitted_sector_stress requires the counted state model')
+    if not 1 <= sc.correction_rounds <= 48:
+        raise ValueError('correction_rounds must be between 1 and 48')
     if ch.executions < 1 or ch.cycle_seconds <= 0 or sc.tiles_per_data_patch < 1:
         raise ValueError('Invalid execution, cycle-time, or patch-layout settings')
     if sc.cnot_layer not in ('parallel', 'serial'):
         raise ValueError('Unknown CNOT schedule')
+    if sc.surface_architecture is not None:
+        surface_pbc.validate_timing(ch, sc.surface_architecture)
+        if sc.surface_architecture.supply != 'buffered':
+            raise ValueError('STAR requires a buffered sequential PBC block')
     if sc.max_distance < 3 or not sc.groups:
         raise ValueError('A data distance and at least one preparation design are required')
     if sc.rotation_weight not in (1, 2):
@@ -111,16 +128,42 @@ def _profile(hw, ch, sc, d, k):
 
 
 @lru_cache(maxsize=256)
-def _batch_times(hw, ch, sc, d, k, max_batch):
+def _correction_supply(hw, sc, k):
+    return transversal_correction_resources(uniform_angles(sc.angle_points), k, hw, sc)
+
+
+def _correction_terms(profile, d, k, hw, sc, consume):
+    """Angle-resolved time, attempts and states per requested correction."""
+    trial = sc.preparation_cycles + sc.growth_steps*d
+    if sc.state_model == 'counted':
+        attempts, states, _ = _correction_supply(hw, sc, k)
+    else:
+        attempts = np.full_like(profile.phi, 2/profile.fallback_acceptance)
+        states = np.full_like(profile.phi, 2.)
+    return trial*attempts + consume*states, attempts, states
+
+
+def _error_budget(ch, sc):
+    return ch.threshold if sc.deadline_model == 'mean' else -log(exp(-ch.threshold) + sc.deadline_failure)
+
+
+def _deadline_seconds(mean_seconds, sc):
+    return mean_seconds if sc.deadline_model == 'mean' else mean_seconds/sc.deadline_failure
+
+
+@lru_cache(maxsize=256)
+def _batch_times(hw, ch, sc, d, k, max_batch, consume):
     profile = _profile(hw, ch, sc, d, k)
     trial = sc.preparation_cycles + sc.growth_steps*d
-    consume = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
     prep = batch_preparation_rounds(profile.acceptance, max_batch, sc.timing_tail_tolerance)
-    rus = batch_rus_rounds(max_batch)
-    correction_runtime = 2*(trial/profile.fallback_acceptance + consume)
+    # Preparation waits for the slowest active station. On the PBC data block
+    # each active lane then takes its own slot, on every signed RUS branch.
+    main_states = 2*np.arange(max_batch + 1)
+    slots = main_states if sc.surface_architecture is not None else batch_rus_rounds(max_batch)
+    correction_runtime, _, _ = _correction_terms(profile, d, k, hw, sc, consume)
     # Serialize the rare physical coherent-cancellation rotations within each batch.
-    corrections = 2*np.arange(max_batch + 1)*profile.correction_probability.mean()*correction_runtime
-    return trial*prep + consume*rus + corrections
+    corrections = main_states*np.mean(profile.correction_probability*correction_runtime)
+    return trial*prep + consume*slots + corrections
 
 
 def rotation_losses(profile):
@@ -130,12 +173,34 @@ def rotation_losses(profile):
     return injection, preparation
 
 
-def _one_rotation_cycles(profile, d, sc):
+def _one_rotation_cycles(profile, d, sc, hw, k, consume):
     """Exact mean service time of one lane; a lower bound for any nonempty batch."""
     trial = sc.preparation_cycles + sc.growth_steps*d
-    consume = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
-    correction = 2*(trial/profile.fallback_acceptance + consume)
-    return 2*(trial*np.mean(1/profile.acceptance) + consume) + 2*profile.correction_probability.mean()*correction
+    correction, _, _ = _correction_terms(profile, d, k, hw, sc, consume)
+    return 2*(trial*np.mean(1/profile.acceptance) + consume) + 2*np.mean(profile.correction_probability*correction)
+
+
+@dataclass(frozen=True)
+class _Block:
+    data_tiles: int
+    service: float
+    cnot_cycles: int
+    readout_cycles: int
+    initialization_cycles: int = 0
+
+    @property
+    def fixed_cycles(self):
+        return self.initialization_cycles + self.cnot_cycles + self.readout_cycles
+
+
+def _block(w, n_cnot, d, ch, sc):
+    arch = sc.surface_architecture
+    if arch is not None:
+        service, readout = surface_pbc.measurement_times(w, d, ch, arch)
+        return _Block(surface.data_tiles(w, ch, arch), service, cnot_cycles=0, readout_cycles=readout)
+    cnot = n_cnot*(2*d if sc.cnot_layer == 'parallel' else w*d)
+    service = (sc.injection_steps + sc.delivery_steps + sc.clifford_steps)*d
+    return _Block(ceil(sc.tiles_per_data_patch*w), service, cnot, readout_cycles=d, initialization_cycles=d)
 
 
 def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
@@ -148,40 +213,51 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
     profile = _profile(hw, ch, sc, d, k)
     # Power-of-two table sizes share expensive timing integrations across nearby widths.
     max_batch = 1 << (stations - 1).bit_length()
-    times = _batch_times(hw, ch, sc, d, k, max_batch)
+    n_rot, n_cnot = layer_counts(w, ensemble)
+    block = _block(w, n_cnot, d, ch, sc)
+    times = _batch_times(hw, ch, sc, d, k, max_batch, block.service)
     batches, remainder = divmod(w, stations)
     rotation_layer = batches*times[stations] + times[remainder]
-    n_rot, n_cnot = layer_counts(w, ensemble)
     rotations = w*n_rot
-    t_cnot = 2*d if sc.cnot_layer == 'parallel' else w*d
-    cycles = float(n_rot*rotation_layer + n_cnot*t_cnot + 2*d)
-    data_routing = ceil(sc.tiles_per_data_patch*w)
-    live_tiles = data_routing + stations  # one data-distance handoff/storage patch per station
+    cycles = float(n_rot*rotation_layer + block.fixed_cycles)
+    live_tiles = block.data_tiles + stations  # one data-distance buffer per station
     prep_qubits = (2*profile.preparation_distance - 1)**2  # unrotated preparation patch
-    per_copy_qubits = live_tiles*2*d*d + stations*prep_qubits
+    per_copy_qubits, loss_patches = surface_pbc.patch_resources(
+        live_tiles, cycles, d, hw, ch, stations*prep_qubits)
     injection, preparation = rotation_losses(profile)
-    loss_patches = live_tiles*cycles*(-np.log1p(-p_sc(d, hw, ch)))
     loss_injection = rotations*injection
     loss_preparation = rotations*preparation
     expected_loss = float(loss_patches + loss_injection + loss_preparation)
     # Jensen: E[exp(-L_path)] >= exp(-E[L_path]), including time/noise correlations.
     no_fault_bound = exp(-expected_loss)
     # Markov: P(runtime > E[runtime]/delta) <= delta. Union with a logical fault.
-    success_bound = max(0., no_fault_bound - sc.deadline_failure)
-    total_loss = -log(success_bound) if success_bound else float('inf')
+    success_bound = no_fault_bound if sc.deadline_model == 'mean' else max(0., no_fault_bound - sc.deadline_failure)
+    total_loss = expected_loss if sc.deadline_model == 'mean' else (-log(success_bound) if success_bound else float('inf'))
     mean_seconds = cycles*ch.cycle_seconds
-    deadline_seconds = mean_seconds/sc.deadline_failure
+    deadline_seconds = _deadline_seconds(mean_seconds, sc)
     per_copy = min(ch.executions, int(WEEK_SECONDS/deadline_seconds))
     copies = ceil(ch.executions/max(1, per_copy))
     correction_probability = float(profile.correction_probability.mean())
-    return dict(
+    correction_time, attempts, states = _correction_terms(profile, d, k, hw, sc, block.service)
+    b = profile.correction_probability
+    correction_states = float(2*rotations*np.mean(b*states))
+    original_states = float(2*rotations*np.mean(profile.fallback))
+    if sc.state_model == 'legacy':
+        original_states += correction_states
+    resource_states = 2*rotations + correction_states
+    row = dict(
         ensemble=ensemble, w=w, s=size(w, ensemble), distance=d, groups=k,
         rotation_weight=sc.rotation_weight, postselection=sc.postselection,
+        state_model=sc.state_model, deadline_model=sc.deadline_model,
+        runtime_convention=('Modeled mean, not a deadline-tail guarantee' if sc.deadline_model == 'mean'
+                            else 'Markov deadline bound'),
         preparation_distance=profile.preparation_distance, stations=stations,
         qubits=int(copies*per_copy_qubits), qubits_per_copy=int(per_copy_qubits),
         copies=copies, runs_per_copy=per_copy, passes=bool(total_loss <= ch.threshold and per_copy >= 1),
         cycles=cycles, run_seconds=mean_seconds, deadline_seconds=deadline_seconds,
-        data_routing_tiles=data_routing, handoff_tiles=stations, preparation_qubits_per_station=prep_qubits,
+        data_routing_tiles=block.data_tiles, handoff_tiles=stations, preparation_qubits_per_station=prep_qubits,
+        cnot_cycles=block.cnot_cycles, final_measurement_cycles=block.readout_cycles,
+        service_cycles=block.service, schedule='gate_based', layout='data_routing',
         loss_patches=float(loss_patches), loss_injection=float(loss_injection),
         loss_preparation_memory=float(loss_preparation),
         loss_deadline=float(total_loss - expected_loss), loss_total=float(total_loss),
@@ -190,11 +266,23 @@ def evaluate_design(w, ensemble, hw, ch, sc, d, k, stations):
         min_state_acceptance=float(profile.acceptance.min()),
         fallback_fraction=float(profile.fallback.mean()),
         mean_correction_probability=correction_probability,
-        resource_states=float(rotations*(2 + 4*correction_probability)),
-        preparation_attempts=float(rotations*(2*np.mean(1/profile.acceptance) +
-                                             4*correction_probability/profile.fallback_acceptance)),
+        resource_states=float(resource_states),
+        preparation_attempts=float(2*rotations*(np.mean(1/profile.acceptance) + np.mean(b*attempts))),
+        correction_resources=correction_states,
+        correction_preparation_attempts=float(2*rotations*np.mean(b*attempts)),
+        correction_cycles=float(2*rotations*np.mean(b*correction_time)),
+        original_acceptance=float(profile.fallback_acceptance),
+        original_state_error=float(profile.fallback_error),
+        original_resources=original_states,
+        original_resource_fraction=original_states/resource_states,
         rotation_layer_cycles=float(rotation_layer),
     )
+    if sc.surface_architecture is not None:
+        arch = sc.surface_architecture
+        row.update(schedule=arch.schedule, layout=arch.layout, surface_architecture=asdict(arch),
+                   final_measurements=w, data_tiles=block.data_tiles, buffer_tiles=stations, tiles=live_tiles,
+                   consumption_cycles=float(resource_states*block.service + block.readout_cycles))
+    return row
 
 
 def min_qubits(w, ensemble, hw, ch, sc=STAR_BASELINE):
@@ -203,30 +291,33 @@ def min_qubits(w, ensemble, hw, ch, sc=STAR_BASELINE):
     if w < 2 or w % 2 or ensemble not in ENSEMBLES:
         raise ValueError('QUOPS needs an even width >= 2 and a known ensemble')
     n_rot, n_cnot = layer_counts(w, ensemble)
-    budget = -log(exp(-ch.threshold) + sc.deadline_failure)
+    budget = _error_budget(ch, sc)
     best = None
     for k in sc.groups:
         prep_area = (2*sc.rotation_weight*k - 1)**2
-        resource_loss = w*n_rot*sum(rotation_losses(_profile(hw, ch, sc, 3, k)))
-        if resource_loss >= budget:
-            continue
         for d in range(3, sc.max_distance + 1, 2):
-            area_min = (ceil(sc.tiles_per_data_patch*w) + 1)*2*d*d + prep_area
+            block = _block(w, n_cnot, d, ch, sc)
+            area_min = (block.data_tiles + 1)*2*d*d + prep_area
             if best is not None and area_min >= best['qubits']:
                 break
             profile = _profile(hw, ch, sc, d, k)
-            lane_cycles = _one_rotation_cycles(profile, d, sc)
-            fixed = n_cnot*(2*d if sc.cnot_layer == 'parallel' else w*d) + 2*d
+            # Counted original-STAR errors depend on d; distance 3 is not a
+            # lower bound on resource loss at larger distances.
+            resource_loss = w*n_rot*sum(rotation_losses(profile))
+            if resource_loss >= budget:
+                continue
+            lane_cycles = _one_rotation_cycles(profile, d, sc, hw, k, block.service)
+            fixed = block.fixed_cycles
             # Even unlimited stations cannot beat one lane per rotation layer.
-            if (n_rot*lane_cycles + fixed)*ch.cycle_seconds/sc.deadline_failure > WEEK_SECONDS:
+            if _deadline_seconds((n_rot*lane_cycles + fixed)*ch.cycle_seconds, sc) > WEEK_SECONDS:
                 continue
             for stations in range(1, w + 1):
-                area = (ceil(sc.tiles_per_data_patch*w) + stations)*2*d*d + stations*prep_area
+                tiles = block.data_tiles + stations
+                area = tiles*2*d*d + stations*prep_area
                 if best is not None and area >= best['qubits']:
                     break
                 cycles_min = n_rot*ceil(w/stations)*lane_cycles + fixed
-                tiles = ceil(sc.tiles_per_data_patch*w) + stations
-                if resource_loss + tiles*cycles_min*(-np.log1p(-p_sc(d, hw, ch))) > budget:
+                if resource_loss + tiles*cycles_min*(-np.log1p(-surface.p_sc(d, hw, ch))) > budget:
                     continue
                 row = evaluate_design(w, ensemble, hw, ch, sc, d, k, stations)
                 if row['passes'] and (best is None or row['qubits'] < best['qubits']):
@@ -237,8 +328,9 @@ def min_qubits(w, ensemble, hw, ch, sc=STAR_BASELINE):
 def resource_ceiling(hw, ch, sc=STAR_BASELINE):
     """Continuous QUOPS-size ceiling from resource noise alone (s=2R)."""
     _validate(hw, ch, sc)
-    loss = min(sum(rotation_losses(_profile(hw, ch, sc, 3, k))) for k in sc.groups)
-    return 2*(-log(exp(-ch.threshold) + sc.deadline_failure))/loss if loss > 0 else float('inf')
+    distances = range(3, sc.max_distance + 1, 2) if sc.state_model == 'counted' else (3,)
+    loss = min(sum(rotation_losses(_profile(hw, ch, sc, d, k))) for d in distances for k in sc.groups)
+    return 2*_error_budget(ch, sc)/loss if loss > 0 else float('inf')
 
 
 def sweep(hw, ch, sc=STAR_BASELINE):
