@@ -6,6 +6,7 @@ The legacy analytic model remains explicit for historical and m=1 comparisons.
 Neither model claims a complete calibrated accepted-state logical channel.
 """
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -153,6 +154,20 @@ switching and no recursive coherent cancellation. Add a positive tail bound.
     tail = 2.**(1-sc.correction_rounds)
     attempt_tail = tail/(h0*2.**(1-k))
     return attempts + active*attempt_tail, states + active*tail, attempt_tail
+
+
+@lru_cache(maxsize=256)
+def _counted_correction_supply(hw, sc, k):
+    attempts, states, _ = transversal_correction_resources(uniform_angles(sc.angle_points), k, hw, sc)
+    return attempts, states
+
+
+def correction_supply(profile, k, hw, sc):
+    """Angle-resolved preparation attempts and consumed states per auxiliary rotation."""
+    if sc.state_model == 'counted':
+        return _counted_correction_supply(hw, sc, k)
+    return (np.full_like(profile.phi, 2/profile.fallback_acceptance),
+            np.full_like(profile.phi, 2.))
 
 
 @dataclass(frozen=True)

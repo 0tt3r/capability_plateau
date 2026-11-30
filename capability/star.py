@@ -20,7 +20,7 @@ import numpy as np
 from . import surface, surface_pbc
 from .config import N_MAX, STAR_BASELINE, WEEK_SECONDS
 from .quops import ENSEMBLES, layer_counts, size
-from .star_states import state_profile, uniform_angles, transversal_correction_resources
+from .star_states import correction_supply, state_profile, uniform_angles
 from .star_data import validate_counted
 
 
@@ -127,19 +127,10 @@ def _profile(hw, ch, sc, d, k):
     return state_profile(uniform_angles(sc.angle_points), k, d, hw, ch, sc)
 
 
-@lru_cache(maxsize=256)
-def _correction_supply(hw, sc, k):
-    return transversal_correction_resources(uniform_angles(sc.angle_points), k, hw, sc)
-
-
 def _correction_terms(profile, d, k, hw, sc, consume):
     """Angle-resolved time, attempts and states per requested correction."""
     trial = sc.preparation_cycles + sc.growth_steps*d
-    if sc.state_model == 'counted':
-        attempts, states, _ = _correction_supply(hw, sc, k)
-    else:
-        attempts = np.full_like(profile.phi, 2/profile.fallback_acceptance)
-        states = np.full_like(profile.phi, 2.)
+    attempts, states = correction_supply(profile, k, hw, sc)
     return trial*attempts + consume*states, attempts, states
 
 

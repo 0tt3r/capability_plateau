@@ -25,6 +25,7 @@ python -m venv .venv
 .venv/bin/python scripts/audit_surface_architectures.py
 .venv/bin/python scripts/package_star_inputs.py --check
 .venv/bin/python scripts/make_star_comparison.py
+.venv/bin/python scripts/make_pinnacle_star_curves.py
 .venv/bin/python scripts/make_quops_comparison.py
 .venv/bin/python -m pytest -q
 ```
@@ -45,9 +46,11 @@ all-to-all curves (results/winners.json), and `fold_cultivation_comparison.py` r
 the surface-code curve with its extended menu (cultivation and the layouts that set a point on it), the supply
 comparison (`supply_verdict`), and the sensitivities; see
 [the Pinnacle note](docs/pinnacle.md).
-`make_quops_comparison.py` draws the combined capability figure of the draft (`figures/quops_comparison.*`)
-from the cached direct, surface-code, and Pinnacle results and the STAR steps in
-`results/quops_comparison_star.json`; it recomputes nothing.
+`make_pinnacle_star_curves.py` evaluates a serial Pinnacle processing unit with a
+surface-code STAR station on H2 and H4. See [the Pinnacle + STAR model](docs/all_to_all_star.md).
+`make_quops_comparison.py` draws the combined figure from cached results. It uses
+surface code and STAR on H1/H3, Pinnacle and Pinnacle + STAR on H2/H4, and direct
+execution on all four panels.
 The notebook [quops_walkthrough.ipynb](notebooks/quops_walkthrough.ipynb) independently calculates
 one direct and one sequential PBC design before constructing the curves.
 
@@ -74,6 +77,7 @@ using the same counted geometry; it is not a finite-buffer execution schedule.
 - `capability/pbc_compile.py`: small-circuit verification of Clifford elimination and final readouts.
 - `capability/direct.py` and `routing.py`: direct execution and physical SWAP routing.
 - `capability/star.py` and `star_states.py`: STAR preparation, RUS, and capability model.
+- `capability/all_to_all.py`: sequential Clifford+φ on Pinnacle with a STAR station.
 - `scripts/fit_synthesis.py` and `check_synthesis_accumulation.py`: synthesis calibration and checks.
 
 ## STAR scope
