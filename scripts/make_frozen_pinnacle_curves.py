@@ -28,7 +28,7 @@ from matplotlib.lines import Line2D
 import numpy as np
 
 from capability import curves, frozen_pinnacle
-from capability.config import BASELINE, HARDWARE, N_MAX
+from capability.config import BASELINE, GB_CYCLE_SECONDS, HARDWARE, N_MAX
 
 KEYS = ('H1', 'H2', 'H3', 'H4')
 SUPPORTED_KEYS = ('H2', 'H4')
@@ -114,14 +114,20 @@ def compute_frozen(hw, ch=BASELINE, fc=frozen_pinnacle.BASELINE):
                 frozen_pinnacle=with_probes(rows, probes), probes=probes)
 
 
+def frozen_clock(ch):
+    """Shared choices with the GB code cycle; the cached references keep the surface-code cycle."""
+    return replace(ch, cycle_seconds=GB_CYCLE_SECONDS)
+
+
 def compute(ch=BASELINE, fc=frozen_pinnacle.BASELINE):
     baseline, original, hashes = load_references(ch)
-    out = dict(choices=asdict(ch), frozen_choices=asdict(fc), sources=SOURCES,
+    run = frozen_clock(ch)
+    out = dict(choices=asdict(ch), frozen_choices=dict(asdict(fc), cycle_seconds=run.cycle_seconds), sources=SOURCES,
                model_label=FROZEN_LABEL, provenance_hash_format=HASH_FORMAT, reference_sha256=hashes,
                source_of_reference='cached results/baseline.json and results/pinnacle.json; no reference models rerun',
                original_pinnacle_choices=original['pinnacle_choices'], modeling_notes=MODELING_NOTES)
     for key in KEYS:
-        record = compute_frozen(HARDWARE[key], ch, fc)
+        record = compute_frozen(HARDWARE[key], run, fc)
         record.update(hardware=asdict(HARDWARE[key]), direct=baseline[key]['direct'],
                       surface=baseline[key]['surface'], pinnacle=original[key]['pinnacle'],
                       reference_probes=dict(surface=baseline[key]['probes'], pinnacle=original[key]['probes']))
@@ -193,7 +199,8 @@ def plot(data, path):
     fig.suptitle('QUOPS capability with original and Frozen Pinnacle', fontsize=12, y=.98)
     fig.legend(handles=handles, loc='upper center', bbox_to_anchor=(.5, .945), ncol=2,
                frameon=False, fontsize=8.5, columnspacing=2)
-    fig.text(.5, .034, 'Serial modes; one-week mean-time budget. Frozen includes a proposed phase-catalysis adapter.',
+    fig.text(.5, .034, 'Serial modes; one-week mean-time budget; 600 ns surface-code and 1.2 us GB cycles. '
+             'Frozen includes a proposed phase-catalysis adapter.',
              ha='center', color=MUTED, fontsize=7.5)
     fig.text(.5, .014, 'H4 uses the H2 depolarizing-noise fit. Fixed degree eight is not a nearest-neighbor embedding.',
              ha='center', color=MUTED, fontsize=7.5)
@@ -214,10 +221,11 @@ def sensitivity_variants():
 
 
 def compute_sensitivity(baseline=None, ch=BASELINE, fc=frozen_pinnacle.BASELINE):
-    out = dict(sources=SOURCES, model_label=FROZEN_LABEL, choices=asdict(ch), frozen_choices=asdict(fc),
+    run = frozen_clock(ch)
+    out = dict(sources=SOURCES, model_label=FROZEN_LABEL, choices=asdict(run), frozen_choices=asdict(fc),
                cached_reference_used=False, modeling_notes=MODELING_NOTES[:-1], variants=[])
     for name, shared, specific, color, style in sensitivity_variants():
-        changed_ch, changed_fc = replace(ch, **shared), replace(fc, **specific)
+        changed_ch, changed_fc = replace(run, **shared), replace(fc, **specific)
         result = {}
         for key in SUPPORTED_KEYS:
             if name == 'baseline adapter' and baseline is not None:

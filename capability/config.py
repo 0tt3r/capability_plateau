@@ -9,6 +9,11 @@ from dataclasses import dataclass, replace
 P = 1e-3                       # [draft] physical error parameter, fixed throughout
 WEEK_SECONDS = 7*24*3600       # [draft] time budget
 N_MAX = 1e6                    # [choice] largest machine considered; curves and probes stop here
+T_OP = 100e-9                  # [draft] duration of every native physical operation (Sec. 2.1)
+SURFACE_CYCLE_STEPS = 6        # [draft] surface code: preparation, four CNOT layers, measurement (Sec. 3.5)
+GB_CYCLE_STEPS = 12            # [choice] Pinnacle GB blocks: steps per syndrome-extraction round; source to be confirmed
+SURFACE_CYCLE_SECONDS = SURFACE_CYCLE_STEPS*T_OP   # 600 ns: surface code, STAR, and surface-code factories
+GB_CYCLE_SECONDS = GB_CYCLE_STEPS*T_OP             # 1.2 us: Pinnacle, Frozen Pinnacle, and the Pinnacle + STAR host
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,9 @@ class Choices:
     # ---- shared
     threshold: float = 0.5               # [draft] pass if mean no-fault probability >= exp(-threshold)
     executions: int = 1                  # [choice] runs that must fit in the week; the draft states no shot count
+    prep_and_readout: bool = False       # [draft] QUOPS has no state preparation or final readout. True charges
+                                         #          w preparations and w readouts (direct: 2w locations at eps_2q;
+                                         #          sequential PBC and STAR: w transformed readouts of d cycles each)
     # ---- direct implementation (Sec. 3.2)
     idle_errors: bool = True             # [choice] each data qubit untouched in a time step is a location at eps_1q
     rotation_compile: str = 'euler'      # [choice] 'euler': R_Z 1, R_X 3 (H Z H), R_Y 5 (S H Z H Sdg) time steps;
@@ -48,7 +56,7 @@ class Choices:
     sc_threshold_uniform: float = 0.01   # [draft]
     sc_threshold_bimodal: float = 0.015  # [draft]
     qubits_per_patch: str = '2d^2'       # [draft] approximately 2 d^2
-    t_per_injection_steps: int = 1       # [choice] surgery steps (d cycles each) to consume one T state
+    t_per_injection_steps: int = 1       # [choice] surgery steps per state on the PBC block (T or STAR)
     synthesis_charge: str = 'squared'    # [choice] each rotation synthesized to diamond-norm tolerance eps counts
                                          #          as eps^2 ('squared', its infidelity) or eps ('linear')
     synthesis_scale: float = 1.0         # [choice] multiplies that charge; scripts/check_synthesis_accumulation.py
@@ -57,7 +65,8 @@ class Choices:
                                          #          a number: stochastic failure gets the whole threshold and the
                                          #          summed synthesis error has this separate budget
     factories: tuple = ('cultivation', 'litinski')   # [choice] which published factory families may be used
-    cycle_seconds: float = 1e-6          # [choice] surface-code cycle; only enters the one-week limit
+    cycle_seconds: float = SURFACE_CYCLE_SECONDS   # [draft] surface-code cycle, six native steps; only enters
+                                         #          the one-week limit. GB blocks use GB_CYCLE_SECONDS.
 
 
 BASELINE = Choices()
@@ -70,7 +79,7 @@ class SurfaceArchitecture:
     The counted fast-column layout supports sequential Pauli-product measurements.
     All Clifford gates, including CNOTs, are absorbed into measurement axes.
     PBC adds one output buffer tile per state in a simultaneous factory batch.
-    Delivery and feed-forward costs are per T measurement, in code cycles.
+    Delivery and feed-forward costs are per resource-state measurement, in code cycles.
     """
     layout: str = 'fast_columns'
     schedule: str = 'pbc'
@@ -110,12 +119,18 @@ class StarChoices:
     d_p = m*k; odd k avoids the extra even-k Clifford in the preparation gadget.
     See docs/star_surface_code_estimation.md for the uncalibrated noise assumptions.
     """
-    # These belong only to STAR's separate gate-based resource model, not PBC.
+    # Historical gate-scheduled layout and timing (surface_architecture=None).
     tiles_per_data_patch: float = 2.0
     cnot_layer: str = 'parallel'        # uncompiled routing assumption; or 'serial'
     groups: tuple = (3, 5, 7, 9)
     max_distance: int = 31
     angle_points: int = 512
+    # 'legacy' preserves the October analytic model; the adopted m=2 default
+    # below uses circuit acceptance and retained single-fault logical errors.
+    state_model: str = 'legacy'         # 'legacy' or 'counted'
+    omitted_sector_stress: bool = False
+    correction_rounds: int = 48
+    deadline_model: str = 'markov'      # 'markov' or shared-baseline 'mean'
     protocol_switching: bool = True
     # [choice] Effective fault opportunities in the selectively postselected strip.
     rejection_scale: float = 1.0
@@ -128,6 +143,7 @@ class StarChoices:
     preparation_cycles: int = 4
     # [choice] Charge growth on every attempt, including rejected ones (conservative).
     growth_steps: int = 1
+    # Gate-scheduled consumption only. PBC takes its service time from the shared block.
     injection_steps: int = 1
     delivery_steps: int = 1
     clifford_steps: int = 1
@@ -147,10 +163,22 @@ class StarChoices:
     single_qubit_2q_locations: float = 8.0
     single_qubit_1q_locations: float = 3.0
     single_qubit_undetected_scale: float = 1.0
+    # Old configurations without this field retain their original schedule.
+    surface_architecture: SurfaceArchitecture | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, 'groups', tuple(self.groups))
+        if isinstance(self.surface_architecture, dict):
+            object.__setattr__(self, 'surface_architecture', SurfaceArchitecture(**self.surface_architecture))
 
 
-STAR_BASELINE = StarChoices()
-STAR_SINGLE_QUBIT = replace(STAR_BASELINE, rotation_weight=1, postselection='full')
+STAR_LEGACY = StarChoices()
+# Adopted optimistic comparison, assumptions 1–5 and 7; STAR-specific factory
+# growth, storage and synchronized scheduling remain provisional (assumption 6).
+STAR_BASELINE = replace(STAR_LEGACY, state_model='counted', preparation_floor_scale=0.,
+                        delivery_steps=0, clifford_steps=0, deadline_model='mean', surface_architecture=PBC)
+# The m=1 preparation channel has not received the m=2 circuit calibration.
+STAR_SINGLE_QUBIT = replace(STAR_LEGACY, rotation_weight=1, postselection='full', surface_architecture=PBC)
 
 
 def vary(**changes):

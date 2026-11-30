@@ -1,12 +1,14 @@
 """Independent checks of STAR channel formulas, stochastic timing and design constraints."""
-from dataclasses import replace
+from dataclasses import asdict, replace
+import json
 from math import exp, log
 
 import numpy as np
 import pytest
 
-from capability import star
-from capability.config import BASELINE, HARDWARE, STAR_BASELINE, STAR_SINGLE_QUBIT, WEEK_SECONDS
+from capability import star, surface
+from capability.config import (BASELINE, HARDWARE, PBC, PBC_UNITS, STAR_BASELINE, STAR_LEGACY,
+                               STAR_SINGLE_QUBIT, WEEK_SECONDS, StarChoices)
 from capability.star_states import (fallback_parameters, fold_angle, ideal_tmr,
                                     repository_angle, rus_rotation_loss, state_profile,
                                     uniform_angles)
@@ -44,20 +46,18 @@ def test_corrected_channel_matches_density_matrix_calculation():
     profile = state_profile(np.array([.001, .1, .3]), 3, 9, HARDWARE['H1'], BASELINE, sc)
     rho = np.array([[.5, .5], [.5, .5]], complex)
     z = np.diag([1., -1.])
-    pf = profile.fallback_error
     for b, delta, error in zip(profile.conditional_bad, profile.delta, profile.error):
         u = np.diag(np.exp(1j*delta*np.array([1., -1.])))
         raw = (1-b)*rho + b*u @ rho @ u.conj().T
         corrected = (1-b)*raw + b*u.conj().T @ raw @ u
-        # Remove the separately charged bound on imperfections in the correction itself.
-        pauli = error - b*2*pf/(1+pf)
-        expected = (1-pauli)*rho + pauli*z @ rho @ z
+        expected = (1-error)*rho + error*z @ rho @ z
         assert corrected == pytest.approx(expected, abs=1e-14)
 
 
 def test_paper_virtual_z_coefficient_and_hardware_extension():
     virtual = replace(HARDWARE['H1'], eps_1q=0.)
-    sc = replace(STAR_BASELINE, protocol_switching=False)
+    # The virtual-Z sensitivity is outside the counted H1/H3 input table.
+    sc = replace(STAR_LEGACY, protocol_switching=False)
     phi = np.array([.001])
     p = state_profile(phi, 3, 9, virtual, BASELINE, sc)
     _, ideal, erroneous, _ = ideal_tmr(phi, 3)
@@ -97,6 +97,41 @@ def test_extreme_rejection_uses_finite_conservative_timing_bound():
     assert exact_two <= times[2] <= 4/a
 
 
+@pytest.mark.parametrize('stations', [1, 2])
+@pytest.mark.parametrize('readout', [False, True])
+def test_pbc_parallel_preparation_and_serial_consumption(stations, readout):
+    hw, d, k, w = HARDWARE['H3'], 9, 3, 2
+    arch = replace(PBC, delivery_cycles=2., feedforward_cycles=3.)
+    sc = replace(STAR_BASELINE, surface_architecture=arch, angle_points=64)
+    ch = replace(BASELINE, t_per_injection_steps=2, prep_and_readout=readout)
+    row = star.evaluate_design(w, 'shallow', hw, ch, sc, d, k, stations)
+    a = state_profile(uniform_angles(64), k, d, hw, ch, sc).acceptance
+    # For two synchronized stations subtract the geometric overlap of their
+    # preparation waits, summed over all main RUS rounds.
+    prep_rounds = 4*np.mean(1/a)
+    if stations == 2:
+        prep_rounds -= (4/3)*np.mean(1/(a[:, None] + a - a[:, None]*a))
+    service = 2*d + 2 + 3
+    consumption = (2*w + row['correction_resources'])*service + (w*d if readout else 0)
+    assert row['schedule'] == 'pbc' and row['layout'] == 'fast_columns'
+    assert row['data_tiles'] == surface.data_tiles(w, ch)
+    assert row['buffer_tiles'] == stations and row['tiles'] == row['data_tiles'] + stations
+    assert row['cnot_cycles'] == 0 and row['final_measurements'] == (w if readout else 0)
+    assert row['final_measurement_cycles'] == (w*d if readout else 0)
+    assert row['consumption_cycles'] == pytest.approx(consumption)
+    assert row['cycles'] == pytest.approx(consumption + (4+d)*(prep_rounds + row['correction_preparation_attempts']))
+    assert row['loss_patches'] == pytest.approx(row['tiles']*row['cycles']*(-np.log1p(-p_sc(d, hw, ch))))
+
+
+def test_pbc_configuration_and_historical_schedule_are_distinct():
+    assert StarChoices(**json.loads(json.dumps(asdict(STAR_BASELINE)))) == STAR_BASELINE
+    assert StarChoices().surface_architecture is None
+    assert STAR_BASELINE.surface_architecture == PBC
+    for arch in (PBC_UNITS, replace(PBC, supply='throughput_bound'), replace(PBC, delivery_cycles=-1)):
+        with pytest.raises(ValueError, match='PBC'):
+            star.min_qubits(4, 'deep', HARDWARE['H1'], BASELINE, replace(STAR_BASELINE, surface_architecture=arch))
+
+
 def test_uniform_angles_and_rus_average_agree():
     sc = replace(STAR_BASELINE, preparation_floor_scale=0., angle_points=4096)
     # Irrational offset avoids artificial early Clifford termination on a dyadic grid.
@@ -117,7 +152,9 @@ def test_design_loss_and_deadline_constraints(key):
     assert loss == pytest.approx(x['loss_total'])
     assert loss <= BASELINE.threshold
     assert exp(-loss) == pytest.approx(x['success_probability_lower_bound'])
-    assert x['deadline_seconds'] == pytest.approx(x['run_seconds']/STAR_BASELINE.deadline_failure)
+    assert x['deadline_seconds'] == pytest.approx(x['run_seconds'])
+    assert x['loss_deadline'] == 0
+    assert x['loss_preparation_memory'] == 0
     assert x['copies']*int(WEEK_SECONDS/x['deadline_seconds']) >= BASELINE.executions
     assert x['resource_states'] >= 8*4*2
     assert x['preparation_attempts'] >= x['resource_states']
@@ -126,7 +163,9 @@ def test_design_loss_and_deadline_constraints(key):
     assert x['qubits'] == area*x['copies']
 
 
-@pytest.mark.parametrize('settings', [STAR_BASELINE, STAR_SINGLE_QUBIT])
+@pytest.mark.parametrize('settings', [STAR_BASELINE, STAR_SINGLE_QUBIT,
+                                     replace(STAR_BASELINE, surface_architecture=None,
+                                             tiles_per_data_patch=3, cnot_layer='serial')])
 def test_search_matches_unpruned_design_enumeration(settings):
     sc = replace(settings, groups=(3, 5), max_distance=9, angle_points=64)
     hw, w = HARDWARE['H1'], 6
@@ -138,7 +177,7 @@ def test_search_matches_unpruned_design_enumeration(settings):
 
 def test_noise_floor_rejects_large_workload_before_timing():
     hw = HARDWARE['H1']
-    assert star.resource_ceiling(hw, BASELINE) < 1200
+    assert star.resource_ceiling(hw, BASELINE) < 1300
     assert star.min_qubits(100, 'deep', hw, BASELINE) is None
 
 
@@ -160,6 +199,8 @@ def test_hardware_and_model_domains_are_explicit():
         ideal_tmr(.1, 4)
     with pytest.raises(ValueError, match='acceptance'):
         star.batch_preparation_rounds([0.], 2)
+    with pytest.raises(ValueError, match='no common survival'):
+        preparation_survival(6, HARDWARE['H1'], STAR_BASELINE)
 
 
 @pytest.mark.parametrize('k', [3, 5])
@@ -208,7 +249,7 @@ def test_single_qubit_preparation_distance_area_and_error_fit(key):
     row = star.evaluate_design(4, 'shallow', hw, BASELINE, sc, d, k, 2)
     assert row['rotation_weight'] == 1
     assert row['preparation_qubits_per_station'] == (2*k - 1)**2
-    assert row['qubits_per_copy'] == (8 + 2)*2*d*d + 2*(2*k - 1)**2
+    assert row['qubits_per_copy'] == (surface.data_tiles(4, BASELINE) + 2)*2*d*d + 2*(2*k - 1)**2
     assert row['passes']
     assert preparation_survival(9, hw, sc) < preparation_survival(9, hw, replace(sc, postselection='strip'))
 

@@ -42,17 +42,19 @@ capability $C(N)$ is the largest passing size whose implementation needs at most
 
 ## 3. Direct implementation
 
-We take the simplest schedule, in which every native operation takes one time step. Preparation and
-measurement take one step each, a CNOT layer takes one step on all-to-all hardware, and a rotation
-layer lasts as long as its slowest qubit. With the draft's gate set $\{H, Z(\theta)\}$, the rotations
+We take the simplest schedule, in which every native operation takes one time step. QUOPS has no state
+preparation or final readout, so neither is scheduled or charged. A CNOT layer takes one step on
+all-to-all hardware, and a rotation layer lasts as long as its slowest qubit. With the draft's gate set $\{H, Z(\theta)\}$, the rotations
 compile as $R_Z = Z(\theta)$, $R_X = H Z(\theta) H$, and $R_Y = S H Z(\theta) H S^\dagger$, which take 1,
-3, and 5 steps. A rotation layer therefore lasts 5 steps unless no qubit drew $Y$. Every CNOT,
-preparation, and measurement is a location at $\varepsilon_{\rm 2Q}$, and every one-qubit gate, and
-every step in which a qubit is untouched, is a location at $\varepsilon_{\rm 1Q}$.
+3, and 5 steps. A rotation layer therefore lasts 5 steps unless no qubit drew $Y$. Every CNOT is a
+location at $\varepsilon_{\rm 2Q}$, and every one-qubit gate, and
+every step in which a qubit is untouched, is a location at $\varepsilon_{\rm 1Q}$. With
+`prep_and_readout`, the $w$ preparations and $w$ measurements are $2w$ further locations at
+$\varepsilon_{\rm 2Q}$.
 
 On all-to-all hardware the layers are independent, so the mean no-fault probability factorizes,
 $$
-\bar q = (1-\varepsilon_{\rm 2Q})^{2w}\,(1-\varepsilon_{\rm 2Q})^{L_C w/2}
+\bar q = (1-\varepsilon_{\rm 2Q})^{L_C w/2}
 \Big[\sum_{D\in\{1,3,5\}} \Pr(D)\,(1-\varepsilon_{\rm 1Q})^{wD}\Big]^{L_R}, \tag{1}
 $$
 where $L_C$ and $L_R$ are the numbers of CNOT and rotation layers, $D$ is the duration of a rotation
@@ -67,12 +69,13 @@ along it by odd-even transposition. The alternative router uses minimum-distance
 row-column-row sorting. Because the routing depends on the placement left by earlier layers, we average
 the no-fault probability over 64 sampled circuits. The standard error of that mean is below $0.005$.
 
-The resulting capabilities are $s = 64$ on H1, 144 on H2, 216 on H3, and 1,728 on H4. On all-to-all
+The resulting capabilities are $s = 64$ on H1, 144 on H2, 216 on H3, and 1,936 on H4. On all-to-all
 hardware the two ensembles cost almost the same per unit of size. A rotation layer and a CNOT layer add
 $2w$ to the size and cost about $(5w + w/2)p$ under uniform noise and $wp/2$ under bimodal noise, so
-$-\ln\bar q \approx 2.75\,ps$ and $0.25\,ps$, plus $2wp$ for preparation and measurement. Before that
-last term the criterion allows $s \approx 180$ and $s \approx 2{,}000$, and the capability is the largest
-size of either ensemble that passes, $144 = 12^2$ on H2 and $1{,}728 = 12^3$ on H4. Which ensemble sets
+$-\ln\bar q \approx 2.75\,ps$ and $0.25\,ps$. The criterion then allows $s \approx 180$ and
+$s \approx 2{,}000$, and the capability is the largest
+size of either ensemble that passes, $144 = 12^2$ on H2 and $1{,}936 = 44^2$ on H4. Charging preparation
+and readout adds $2wp$ and lowers the H4 value to $1{,}728 = 12^3$. Which ensemble sets
 the capability on all-to-all hardware is therefore decided by which allowed size, $w^2$ or $w^3$, falls
 just below the limit. On the grid the SWAP cost of a CNOT layer grows with $w$, so the deep ensemble,
 which reaches a given size with fewer qubits, costs less per unit of size. It sets the capability on H3
@@ -90,13 +93,22 @@ The [architecture specification](surface_architectures.md) gives the counted are
 batch schedule, synthesis charge, loss criterion, optimizer menu, and limitations. The
 [parallel-unit note](parallel_pbc_audit.md) documents the separately charged parallel PBC model.
 
+Live data, routing, and output-buffer tiles accrue memory exposure during idle periods
+and factory waits. The effective patch-cycle fit represents these faults together with
+gate and measurement faults. Its H3 improvement enters through the threshold of 0.015,
+compared with 0.01 on H1. Calibration against a specific physical idle schedule remains
+open. The STAR preparation calculations count physical idle faults in their own circuits.
+The adopted STAR estimator uses those counts for acceptance and retained state errors.
+[Patch-cycle fit](../capability/surface.py) · [Toshio preparation](star_rejection_count_derivation.md) ·
+[Original STAR preparation](original_star_rejection_count_derivation.md)
+
 ## 5. Current baseline
 
 ![Sequential PBC capability curves](../figures/quops_direct_surface.png)
 
 | | H1 grid, uniform | H2 all-to-all, uniform | H3 grid, bimodal | H4 all-to-all, bimodal |
 |---|---:|---:|---:|---:|
-| Direct capability | 64 | 144 | 216 | 1,728 |
+| Direct capability | 64 | 144 | 216 | 1,936 |
 | Crossover qubits | 6,348 | 6,348 | 6,422 | 11,188 |
 | PBC capability at one million qubits | 45,882,712 | 45,882,712 | 123,505,992 | 123,505,992 |
 | Logical width at one million qubits | 358 | 358 | 498 | 498 |

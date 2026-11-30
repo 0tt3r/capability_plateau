@@ -47,9 +47,10 @@ $$h=d\,n_{\mathrm{injection}}+t_{\mathrm{delivery}}+t_{\mathrm{feedforward}}.$$
 
 With $q=\lfloor(N_T-1)/(FB)\rfloor$ and $r_T=N_T-qFB$, the run time is
 
-$$C=L+q\max(L,FBh)+r_T h+wd.$$
+$$C=L+q\max(L,FBh)+r_T h.$$
 
-The last term charges $w$ transformed final measurements. There is no CNOT runtime term.
+QUOPS has no final readout, so the run ends with the last consumption. With `prep_and_readout`, $w$
+transformed final measurements add $wd$ cycles. There is no CNOT runtime term.
 All allocated non-factory tiles remain live throughout the run:
 
 $$A=A_{\mathrm{col}}+FB,\qquad N_{\mathrm{copy}}=2d^2A+FN_{\mathrm{factory}}.$$
@@ -67,7 +68,7 @@ The optimizer searches odd distances 3 through 99, T counts 5 through 160, the d
 menu, and all factory counts up to consumption saturation. Increasing $F$ beyond
 $\lceil\tau/h\rceil$ cannot improve this serial schedule and only adds area. Results are minima
 within this finite resource model. The throughput-bound diagnostic instead uses
-$\max(N_Th+wd,\lceil N_T/F\rceil\tau)$ and omits buffers/startup; it must not be called an executable
+$\max(N_Th,\lceil N_T/F\rceil\tau)$ and omits buffers/startup; it must not be called an executable
 supply schedule.
 
 ## Checks and limitations

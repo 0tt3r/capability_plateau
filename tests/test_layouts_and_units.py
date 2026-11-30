@@ -54,8 +54,13 @@ def test_parallel_schedule_has_no_cnot_term_and_charges_all_units():
     assert r['tiles'] == 4*(r['data_tiles_per_unit']+r['correction_tiles_per_unit']+r['buffer_tiles_per_unit'])
     assert r['qubits_per_copy'] == 2*13**2*r['tiles']+8*f.qubits
     assert r['cnot_cycles'] == 0
+    assert r['final_measurement_cycles'] == 0       # QUOPS has no final readout
     assert r['cycles'] == surface_units.pipeline_cycles(
-        r['T_layers'],r['unit_cycles'],r['units'],PBC_UNITS.reaction_cycles,8*13)
+        r['T_layers'],r['unit_cycles'],r['units'],PBC_UNITS.reaction_cycles,0)
+    charged=surface_units.evaluate_design(8,'shallow',HARDWARE['H1'],replace(BASELINE,prep_and_readout=True),13,f,30,2,4)
+    assert charged['final_measurement_cycles'] == 8*13
+    assert charged['cycles'] == surface_units.pipeline_cycles(
+        charged['T_layers'],charged['unit_cycles'],charged['units'],PBC_UNITS.reaction_cycles,8*13)
 
 
 @pytest.mark.parametrize('multiple',[False,True])
@@ -88,13 +93,21 @@ def test_draft_bound_is_separate_and_optimistic_for_a_fixed_design():
     assert counted['data_tiles'] == 21
 
 
-def test_clifford_elimination_preserves_full_unitary_and_final_readouts():
-    layers=[[('H',(0,)),('S',(1,))],[('CNOT',(0,1))],[('T',(0,)),('T',(1,))],
-            [('H',(1,))],[('CNOT',(1,0))],[('T',(0,))]]
+@pytest.mark.parametrize('rotation_layers', [
+    [[('T',(0,)),('T',(1,))], [('T',(0,))]],
+    [[('RY',(0,),-1.9),('RZ',(1,),np.pi/2)], [('RX',(0,),2.8)]],
+])
+def test_clifford_elimination_preserves_full_unitary_and_final_readouts(rotation_layers):
+    layers=[[('H',(0,)),('S',(1,))],[('CNOT',(0,1))],rotation_layers[0],
+            [('H',(1,))],[('CNOT',(1,0))],rotation_layers[1]]
     result=pbc_compile.compile_layers(layers,2)
     assert result['unitary_error'] < 1e-12
     assert result['max_within_layer_commutator'] < 1e-12
     assert any(sum(c != 'I' for c in label[1:]) > 1 for label in result['axes'])
+    if rotation_layers[0][0][0] == 'RY':
+        assert result['T_total'] == result['T_layers'] == 0
+        assert result['layer_widths'] == [1, 1]
+        assert result['angles'] == pytest.approx([-1.9 + np.pi/2, 2.8 - np.pi])
     rng=np.random.default_rng(123)
     psi=rng.normal(size=4)+1j*rng.normal(size=4)
     psi/=np.linalg.norm(psi)

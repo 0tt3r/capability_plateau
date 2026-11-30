@@ -4,6 +4,8 @@ This is a separate, serial estimate for the fixed-connectivity architecture in
 [Webster, Peham, and Cohen, arXiv:2609.21249v1](https://arxiv.org/html/2609.21249v1).
 The comparison figure uses cached direct, counted sequential surface-code PBC,
 and original Pinnacle curves.
+Frozen blocks use the 1.2 µs GB cycle (twelve 100 ns steps); the surface-code comparison uses 600 ns.
+QUOPS has no final readout, so the schedule has no readout slots unless `final_measurements=True`.
 
 **The published Frozen engine supplies CCZ states for Toffolis, not a universal
 T-state stream.** This curve therefore includes a proposed QUOPS adaptation:
@@ -126,10 +128,11 @@ account for initial CCZ-pipeline latency. These startup allocations are
 declared schedule choices, not a published QUOPS bootstrap protocol.
 
 For independent geometric CCZ waits `G_i` with success 0.99 and seed wait
-`G_s` with success 0.35, both supported on `1,2,...`, define
+`G_s` with success 0.35, both supported on `1,2,...`, and `N_M` final readout slots
+(`N_M = 0` for QUOPS, `N_M = w` with `final_measurements=True`), define
 
 \[
-F=w+6+3+2b,\qquad
+F=N_M+6+3+2b,\qquad
 T_{\rm cycles}=D\left(F+5\sum_{i=1}^{b}G_i\right)+18G_s.
 \]
 

@@ -56,7 +56,8 @@ def _costs(w, ensemble, hw, ch, a, d, f, nt, eps, counts, units):
     waves = (layers-1)//slots
     last = (layers-1)%slots+1
     reaction = a.reaction_cycles+a.feedforward_cycles
-    cycles = unit_cycles + waves*np.maximum(unit_cycles, slots*reaction) + last*reaction + w*d
+    readout = w*d if ch.prep_and_readout else 0      # QUOPS has no final readout [draft]
+    cycles = unit_cycles + waves*np.maximum(unit_cycles, slots*reaction) + last*reaction + readout
     data = unit_data_tiles(w)
     correction = 2*w*a.correction_storage_factor
     # Per batch output: magic state, conversion/correction qubit and access tile.
@@ -99,7 +100,8 @@ def evaluate_design(w, ensemble, hw, ch, d, f, nt, factories_per_unit, units, ar
                factories=units*factories_per_unit,factories_per_unit=factories_per_unit,
                units=units,parallel_layers=units-1,T_per_rotation=nt,
                T_total=w*row['T_layers'],eps=eps,run_seconds=row['cycles']*ch.cycle_seconds,
-               padded_width=ceil_sqrt(w)**2,cnot_cycles=0,final_measurement_cycles=w*d,
+               padded_width=ceil_sqrt(w)**2,cnot_cycles=0,
+               final_measurement_cycles=w*d if ch.prep_and_readout else 0,
                schedule='pbc_units',layout='fast_columns',
                schedule_status='published unit protocol with declared factory interface and storage assumptions')
     return row
