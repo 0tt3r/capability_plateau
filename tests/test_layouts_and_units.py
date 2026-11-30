@@ -88,13 +88,21 @@ def test_draft_bound_is_separate_and_optimistic_for_a_fixed_design():
     assert counted['data_tiles'] == 21
 
 
-def test_clifford_elimination_preserves_full_unitary_and_final_readouts():
-    layers=[[('H',(0,)),('S',(1,))],[('CNOT',(0,1))],[('T',(0,)),('T',(1,))],
-            [('H',(1,))],[('CNOT',(1,0))],[('T',(0,))]]
+@pytest.mark.parametrize('rotation_layers', [
+    [[('T',(0,)),('T',(1,))], [('T',(0,))]],
+    [[('RY',(0,),-1.9),('RZ',(1,),np.pi/2)], [('RX',(0,),2.8)]],
+])
+def test_clifford_elimination_preserves_full_unitary_and_final_readouts(rotation_layers):
+    layers=[[('H',(0,)),('S',(1,))],[('CNOT',(0,1))],rotation_layers[0],
+            [('H',(1,))],[('CNOT',(1,0))],rotation_layers[1]]
     result=pbc_compile.compile_layers(layers,2)
     assert result['unitary_error'] < 1e-12
     assert result['max_within_layer_commutator'] < 1e-12
     assert any(sum(c != 'I' for c in label[1:]) > 1 for label in result['axes'])
+    if rotation_layers[0][0][0] == 'RY':
+        assert result['T_total'] == result['T_layers'] == 0
+        assert result['layer_widths'] == [1, 1]
+        assert result['angles'] == pytest.approx([-1.9 + np.pi/2, 2.8 - np.pi])
     rng=np.random.default_rng(123)
     psi=rng.normal(size=4)+1j*rng.normal(size=4)
     psi/=np.linalg.norm(psi)
