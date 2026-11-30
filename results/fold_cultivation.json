@@ -12,7 +12,7 @@
      "distance": 11,
      "factory": "fold-transversal cultivation",
      "factories": 1,
-     "run_seconds": 0.2365408556792873,
+     "run_seconds": 0.23646165567928729,
      "loss_magic": 1.9008000009504003e-05,
      "loss_synthesis": 0.07012239041897914
     },
@@ -24,7 +24,7 @@
      "distance": 25,
      "factory": "(15-to-1)^6_{11,5,5} x (15-to-1)_{25,11,11}",
      "factories": 1,
-     "run_seconds": 47695.084509,
+     "run_seconds": 47695.079139,
      "loss_magic": 0.002601549770403512,
      "loss_synthesis": 0.22699039042310773
     }
@@ -408,7 +408,7 @@
      "distance": 11,
      "factory": "fold-transversal cultivation",
      "factories": 1,
-     "run_seconds": 0.2365408556792873,
+     "run_seconds": 0.23646165567928729,
      "loss_magic": 1.9008000009504003e-05,
      "loss_synthesis": 0.07012239041897914
     },
@@ -420,7 +420,7 @@
      "distance": 25,
      "factory": "[[14,1,2]] T0, fold f=3, d=(19,5,5)",
      "factories": 1,
-     "run_seconds": 19386.557151530415,
+     "run_seconds": 19386.551631530416,
      "loss_magic": 0.21493664403417118,
      "loss_synthesis": 0.15711010497927963
     }
@@ -1354,7 +1354,7 @@
   }
  },
  "H4": {
-  "direct": 1728,
+  "direct": 1936,
   "surface": {
    "crossover": 10613.0,
    "probes": {
@@ -1366,7 +1366,7 @@
      "distance": 9,
      "factory": "fold-transversal cultivation",
      "factories": 2,
-     "run_seconds": 0.10755517076331242,
+     "run_seconds": 0.10749037076331242,
      "loss_magic": 1.728000000864e-05,
      "loss_synthesis": 0.17268402811759787
     },
@@ -1378,7 +1378,7 @@
      "distance": 21,
      "factory": "(15-to-1)^6_{11,5,5} x (15-to-1)_{25,11,11}",
      "factories": 2,
-     "run_seconds": 73362.565548,
+     "run_seconds": 73362.5592732,
      "loss_magic": 0.008003188281610804,
      "loss_synthesis": 0.04091287937816365
     }
@@ -1788,7 +1788,7 @@
      "distance": 9,
      "factory": "fold-transversal cultivation",
      "factories": 2,
-     "run_seconds": 0.10755517076331242,
+     "run_seconds": 0.10749037076331242,
      "loss_magic": 1.728000000864e-05,
      "loss_synthesis": 0.17268402811759787
     },
@@ -1800,7 +1800,7 @@
      "distance": 21,
      "factory": "[[15,1,3]], fold f=3, d=(23,5,5)",
      "factories": 1,
-     "run_seconds": 62786.53597548023,
+     "run_seconds": 62786.52932268023,
      "loss_magic": 0.00607494512082175,
      "loss_synthesis": 0.07651939258481463
     }
