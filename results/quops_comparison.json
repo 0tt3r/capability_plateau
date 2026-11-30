@@ -4,7 +4,7 @@
   "baseline.json": "a6f2d26ac73a3f0041012ba449baa4981829ed9cc1a5c9884cda80e987b1144e",
   "star_comparison.json": "924778707eb1cbab2bdc581f89f7696794076b5530c4ee0dd889db3c4312b925",
   "pinnacle.json": "9e90e5394b30276a5d6c73aa64f1e87bd740a804918ceb54412aad7f313a4420",
-  "pinnacle_star.json": "d2bb79e558e84cad05e2f885d08a04948aa170d558da7fe77038e79f39db8009"
+  "pinnacle_star.json": "219f3e32a6190ed65472696bec03b8b659f0b70d28706e91fd24b1db04ff42c0"
  },
  "n_max": 1000000.0,
  "labels": {
@@ -39,7 +39,7 @@
   },
   "pinnacle_star": {
    "s_at_n_max": 1156,
-   "first_qubits_at_that_s": 2855,
+   "first_qubits_at_that_s": 3011,
    "crossover_vs_direct": 565.0
   },
   "pinnacle": {
@@ -74,7 +74,7 @@
   "pinnacle_star": {
    "s_at_n_max": 3136,
    "first_qubits_at_that_s": 3715,
-   "crossover_vs_direct": 1011.0
+   "crossover_vs_direct": 1135.0
   },
   "pinnacle": {
    "s_at_n_max": 820025856,

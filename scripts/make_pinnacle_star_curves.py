@@ -26,6 +26,8 @@ MODELING_NOTES = [
     'GB block footprints, bridges and the measurement fit follow capability/pinnacle.py (arXiv:2602.11457v2).',
     'Idle GB blocks use the published memory fit; the station uses the surface-code memory fit throughout.',
     'Resource states use the counted optimistic STAR model (STAR_BASELINE); auxiliary corrections are ideal.',
+    'The startup and joint surgery use GB cycles; STAR preparation and resource readout use surface-code cycles.',
+    'QUOPS ends without a terminal data readout. Station exposure is charged in surface-code cycles.',
     'H1 and H3 are not modeled: GB block placement on a 2D grid is not compiled; this is not an impossibility claim.',
     'H4 uses the same p=1e-3 GB fits as H2, without a claimed bimodal-noise gain for the GB blocks.',
     'Week throughput uses expected runtime, as in the shared baseline.',

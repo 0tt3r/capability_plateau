@@ -8,9 +8,10 @@ The station is an unrotated distance-d_s region [choice] that contains the
 smaller preparation patch. Only all-to-all hardware is supported.
 
 Schedule [paper, Sec. V.2.2]: commute Cliffords into the frame, prepare and
-consume one accepted resource state per joint Pauli measurement, then read out
-w transformed measurements. Joint surgery lasts max(d+2, d_s) cycles
-[choice]; slots are at least the reaction time [paper].
+consume one accepted resource state per joint Pauli measurement. QUOPS ends
+without terminal data readout. Joint surgery lasts max(d+2, d_s) rounds at the
+GB cadence [choice]; preparation and resource readout use the surface cadence.
+Consumption slots are at least the reaction time [paper].
 
 Error model: GB blocks use the logical-measurement fit of capability/pinnacle.py
 during measurements and the published memory fit while idle [paper, Table 2],
@@ -22,7 +23,7 @@ shared week criterion. See docs/all_to_all_star.md for formulas and limits.
 """
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from math import ceil, exp, log, log1p, sqrt
+from math import ceil, exp, isfinite, log, log1p, sqrt
 
 import numpy as np
 
@@ -39,6 +40,8 @@ from .surface import p_sc
 class AllToAllChoices:
     interface_error: float = 0.  # [choice] additional cross-code fault probability per joint measurement
     surface_distances: tuple = tuple(range(3, 32))
+    gb_cycle_seconds: float = 1.2e-6  # [draft] 12 native operation times
+    surface_cycle_seconds: float = pinnacle.BASELINE.surface_cycle_seconds
     reaction_cycles: int = pinnacle.BASELINE.reaction  # [paper] t_r/t_c
     # [choice] The Pinnacle fits are for one Pauli sector; use the full-FT model's factor for both.
     pinnacle_basis_factor: float = pinnacle.BASELINE.eta
@@ -75,6 +78,8 @@ def _validate(hw, ch, sc, ac):
         raise ValueError('Surface distances must be integers from 3 to 31')
     if ac.pinnacle_error_scale < 0 or ac.reaction_cycles < 1:
         raise ValueError('Invalid Pinnacle noise scale or reaction time')
+    if any(not isfinite(t) or t <= 0 for t in (ac.gb_cycle_seconds, ac.surface_cycle_seconds)):
+        raise ValueError('GB and surface-code cycle durations must be finite and positive')
 
 
 @lru_cache(maxsize=512)
@@ -98,12 +103,12 @@ def gb_rates(code, hw, ac=A2A_BASELINE):
     return scale*a*(p/b)**(d/2 + c), scale*p_block_d(d, p)
 
 
-def _finish(row, cycles, loss, ch, sc, *, mean_deadline=False):
+def _finish(row, cycles, loss, ch, sc, cycle_seconds, *, mean_deadline=False):
     # Jensen bound within the effective stochastic model. The adopted schedule
     # uses mean runtime; the historical Markov deadline remains selectable.
     success = exp(-loss) if mean_deadline else max(0., exp(-loss) - sc.deadline_failure)
     total_loss = -log(success) if success else float('inf')
-    mean_seconds = cycles*ch.cycle_seconds
+    mean_seconds = cycles*cycle_seconds
     deadline_seconds = mean_seconds if mean_deadline else mean_seconds/sc.deadline_failure
     per_copy = ch.executions if deadline_seconds == 0 else min(
         ch.executions, int(WEEK_SECONDS/deadline_seconds))
@@ -139,10 +144,11 @@ def pinnacle_design(w, ensemble, hw, ch, sc, ac, code, groups,
     # Original STAR always includes its seed growth and verification, even
     # when the TMR branch needs no further expansion.
     original_trial = sc.preparation_cycles + sc.growth_steps*fit_distance
-    # Pinnacle V.2.2 repeats ancillary surgery for d_h rounds. Retain enough
-    # rounds for the GB logical period too, then read out the surface source.
+    # Pinnacle V.2.2 repeats ancillary surgery for d_h joint rounds. Run at
+    # the GB cadence and retain at least one native GB logical period.
     joint_cycles = max(dt, dh)
-    consume = max(joint_cycles + 1, ac.reaction_cycles)
+    surface_in_gb_cycles = ac.surface_cycle_seconds/ac.gb_cycle_seconds
+    consume = max(joint_cycles + surface_in_gb_cycles, ac.reaction_cycles)
     lr, _ = layer_counts(w, ensemble)
     rotations = w*lr
     aux_attempts, aux_states = correction_supply(p, groups, replace(hw, connectivity='grid'), sc)
@@ -152,20 +158,21 @@ def pinnacle_design(w, ensemble, hw, ch, sc, ac, code, groups,
     trial_times = np.where(p.fallback, original_trial, tmr_trial)
     preparation_cycles = 2*rotations*np.mean(
         trial_times/p.acceptance + p.correction_probability*aux_attempts*tmr_trial)
-    # Parallel computational-basis initialization, then w serial transformed readouts.
-    boundary_slots = 1 + w
-    slots = boundary_slots + states
-    cycles = boundary_slots*slot + preparation_cycles + states*consume
+    # One startup slot, followed by resource preparation and consumption.
+    # The circuit score does not require any terminal data measurements.
+    preparation_gb_cycles = preparation_cycles*surface_in_gb_cycles
+    cycles = slot + preparation_gb_cycles + states*consume
     loss_interface = states*(-log1p(-ac.interface_error))
-    measured_cycles = boundary_slots*dt + states*joint_cycles
+    measured_cycles = dt + states*joint_cycles
     idle_cycles = max(0., cycles - measured_cycles)
     pm, pq = gb_rates(code, hw, ac)
     loss_measurements = ac.pinnacle_basis_factor*blocks*(measured_cycles/dt)*(-log1p(-pq))
     loss_memory = ac.pinnacle_basis_factor*blocks*(idle_cycles/dt)*(-log1p(-pm))
-    # Full-run handoff exposure includes the ancillary surgery/readout term
-    # (joint_cycles+1)*p_a per consumed state from Pinnacle Eq. (5).
-    handoff_consumption_volume = states*(joint_cycles + 1)
-    loss_handoff = cycles*(-log1p(-p_sc(fit_distance, hw, ch)))
+    # Convert elapsed time to equivalent surface-code cycles for station loss.
+    # The full-run exposure already includes joint surgery and resource readout.
+    handoff_consumption_volume = states*(joint_cycles/surface_in_gb_cycles + 1)
+    handoff_volume = cycles/surface_in_gb_cycles
+    loss_handoff = handoff_volume*(-log1p(-p_sc(fit_distance, hw, ch)))
     injection, preparation = rotation_losses(p)
     # An open processing chain uses 3B internal and B-1 interblock bridges.
     # Replace the remaining terminal bridge in B*n_pb by Pinnacle Eq. (4)'s
@@ -178,7 +185,7 @@ def pinnacle_design(w, ensemble, hw, ch, sc, ac, code, groups,
     prep_area = (2*p.preparation_distance - 1)**2
     area = area_gb + surface_bridge_qubits + station_qubits
     row = dict(architecture='pinnacle_pbc_star', compilation='sequential_clifford_phi',
-               deadline_model=sc.deadline_model, startup_slots=1, final_measurements=w, ensemble=ensemble, w=w,
+               deadline_model=sc.deadline_model, startup_slots=1, final_measurements=0, ensemble=ensemble, w=w,
                s=size(w, ensemble), distance=d, groups=groups, stations=1,
                code_n=n, code_k=k, blocks=blocks, capacity=blocks*k,
                code_cycles_per_logical_cycle=dt, logical_measurement_slot=slot,
@@ -198,7 +205,7 @@ def pinnacle_design(w, ensemble, hw, ch, sc, ac, code, groups,
                surface_bridge_qubits=surface_bridge_qubits,
                replaced_terminal_bridge_qubits=nb,
                joint_measurement_cycles=joint_cycles, consumption_cycles=consume,
-               handoff_patch_cycles=float(cycles),
+               handoff_patch_cycles=float(handoff_volume),
                handoff_consumption_patch_cycles=float(handoff_consumption_volume),
                handoff_distance=dh, handoff_qubits=station_qubits,
                # preparation_qubits_per_station is a subset of station_qubits.
@@ -206,16 +213,17 @@ def pinnacle_design(w, ensemble, hw, ch, sc, ac, code, groups,
                preparation_distance=p.preparation_distance,
                preparation_qubits_per_station=prep_area, qubits_per_copy=int(area),
                resource_states=states, preparation_attempts=attempts,
-               measurement_slots=float(slots), cnot_slots=0,
+               measurement_slots=float(1 + states), cnot_slots=0,
                interface_error=ac.interface_error, loss_interface=float(loss_interface),
                loss_injection=rotations*injection, loss_preparation=rotations*preparation,
                loss_memory=float(loss_memory), loss_measurements=float(loss_measurements),
                loss_handoff=float(loss_handoff), idle_code_cycles=float(idle_cycles),
                cnot_layer_cycles=0,
-               rotation_layer_cycles=float((preparation_cycles + states*consume)/lr))
+               rotation_layer_cycles=float((preparation_gb_cycles + states*consume)/lr))
     loss = (loss_interface + loss_measurements + loss_memory + loss_handoff +
             rotations*(injection + preparation))
-    return _finish(row, cycles, loss, ch, sc, mean_deadline=sc.deadline_model == 'mean')
+    return _finish(row, cycles, loss, ch, sc, ac.gb_cycle_seconds,
+                   mean_deadline=sc.deadline_model == 'mean')
 
 
 def min_qubits(w, ensemble, hw, ch=BASELINE, sc=STAR_BASELINE, ac=A2A_BASELINE):

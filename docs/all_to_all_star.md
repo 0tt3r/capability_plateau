@@ -15,8 +15,8 @@ Table 2 term this schedule needs.
 
 Sequential Clifford+φ compilation absorbs CNOTs into later Pauli axes. One
 startup slot prepares the computational-basis input. Each accepted resource
-requires one joint Pauli measurement and a surface-patch readout. Each of
-the w transformed final measurements takes one addressed slot.
+requires one joint Pauli measurement and a surface-patch readout. QUOPS ends
+without terminal measurements of the data blocks.
 
 For block [[n,k,d]], allocate B=ceil(w/k) processing blocks. Their open
 chain uses 3B internal and B−1 interblock bridges. Replace the spare terminal
@@ -40,24 +40,25 @@ footprint, and its seed growth is still charged. The label expanded refers
 to additional growth beyond the TMR preparation distance. It does not
 remove the original protocol's built-in seed growth.
 
-A boundary slot costs D=max(d+2,10) cycles. Joint surgery lasts
-U=max(d+2,ds), and consumption costs max(U+1,10). Direct TMR preparation
-takes four cycles per attempt. Expanded TMR preparation takes 4+ds.
-Original preparation takes 4+do, including growth even on rejected trials.
+The GB cycle is 1.2 μs and the surface-code cycle is 0.6 μs. Startup takes
+D=max(d+2,10) GB cycles. Joint surgery takes U=max(d+2,ds) rounds at the GB
+cadence, a timing assumption for the mixed-code check circuit. Consumption
+takes the larger of the joint-surgery time plus one surface-code cycle
+for resource readout and ten GB cycles for reaction.
+Direct TMR preparation takes four surface-code cycles per attempt. Expanded
+TMR takes 4+ds, and original preparation takes 4+do, including growth on
+rejected trials.
 The estimator averages the selected protocol's time divided by its
 angle-dependent acceptance, then adds auxiliary correction preparation and
 consumption. The two protocols can therefore have different trial times.
 Auxiliary corrections use TMR and retain the existing ideal-error assumption.
 
-All GB blocks incur their measurement fit during startup/readouts and joint
+All GB blocks incur their measurement fit during startup and joint
 surgery, and their idle fit during the remaining time. The surface station
-uses the surface-code fit at do throughout the run. This single exposure
-term includes the surgery and source-readout errors from Pinnacle's
-ancillary prescription. The additional interface_error allowance defaults
-to zero. All runs are serial, with one station and a one-week mean-runtime
-cutoff at one microsecond per cycle.
-This timing assumption is retained in the Pinnacle + STAR estimate. The full-FT
-Pinnacle curve uses separate GB and surface-code clocks (1.2 and 0.6 microseconds).
+uses the surface-code fit at do over the total elapsed time converted to
+equivalent surface-code cycles. This includes surgery and resource readout.
+The additional interface_error allowance defaults to zero. All runs are
+serial, with one station and a one-week mean-runtime limit.
 
 The nested unrotated station footprint and growth schedule are analytical
 layout assumptions. The finite-distance memory fit is a proxy for the
@@ -68,8 +69,9 @@ an additional circuit-level calibration of expansion or mixed-code surgery.
 The first expanded point in the capability envelope occurs at 615 qubits
 on both noise models, with dp=6 and ds=7.
 H2 then supports 512 QUOPS, and H4 supports 1728. The direct crossovers are
-565 and 1011 qubits. The plateaus remain 1156 and 3136, reached at 2855
-and 3715 qubits. Both plateau designs have GB distance 16 and ds=9.
+565 and 1135 qubits. The plateaus are 1156 and 3136, reached at 3011
+and 3715 qubits. Both plateau designs have GB distance 16. H2 uses ds=11,
+and H4 uses ds=9.
 
 JSON records station_qubits once in the footprint, together with
 surface_distance, surface_error_distance, expanded, expansion_qubits,
@@ -77,6 +79,8 @@ and preparation_cycles. The preparation_qubits_per_station field is a
 subset of station_qubits, not an additional allocation. The legacy
 handoff_distance and handoff_qubits fields alias the final station distance
 and full station footprint.
+Preparation and station exposure counts use surface-code cycles. Total,
+idle, and consumption cycles use GB-equivalent cycles.
 
 Sources
 - Pinnacle Section V.2.2, Eq. (4), https://arxiv.org/html/2602.11457v2
